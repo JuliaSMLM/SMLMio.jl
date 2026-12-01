@@ -906,7 +906,8 @@ end
     end
 end
 
-# Review round 3 of release 0.1.1: each of these fails on 310fc4a.
+# Review round 3 of release 0.1.1: the first two fail on 310fc4a; the third pins the calibration
+# layout rule, which 310fc4a already followed (only its documentation was wrong).
 
 @testset "load_mic_h5_info reports the size of a file whose only block is 2-D" begin
     mktempdir() do dir
