@@ -14,7 +14,7 @@ makedocs(;
     pages=[
         "Home" => "index.md",
         "Tutorial" => "tutorial.md",
-        "Guide" => ["SMITE files" => "guide/smite.md"],
+        "Guide" => ["SMITE files" => "guide/smite.md", "MIC and SMART files" => "guide/h5.md"],
         "API" => "api.md",
     ],
 )

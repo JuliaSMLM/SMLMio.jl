@@ -1,7 +1,8 @@
 # SMLMio.jl
 
 SMLMio reads and writes the lab's file formats for single-molecule localization microscopy (SMLM)
-data. It provides SMITE `.mat` file I/O.
+data. It provides SMITE `.mat` file I/O, and readers for the raw camera files of the lab's
+microscopes (MIC) and of the smart microscope (SMART), both HDF5.
 
 !!! info "Units"
     Positions and their uncertainties are in microns, as in SMLMCore.
@@ -47,5 +48,6 @@ mktempdir() do dir
 end
 ```
 
-See the [Tutorial](tutorial.md) for a worked example, [SMITE files](guide/smite.md) for file-based
-workflows and the [API](api.md) for all exported names.
+See the [Tutorial](tutorial.md) for a worked example, [SMITE files](guide/smite.md) and
+[MIC and SMART files](guide/h5.md) for file-based workflows and the [API](api.md) for all exported
+names.

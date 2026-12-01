@@ -2,6 +2,38 @@
 
 ## 0.1.1 (unreleased)
 
+Added:
+
+- Readers for raw camera files in HDF5, moved from SMLMAnalysis 0.2.0 with the same names,
+  arguments and return values (a path may now be any string type): for MIC files (the lab's
+  microscopes, written by the legacy MATLAB software or by the SeqSR PC's Julia package)
+  `load_mic_h5`, `load_mic_h5_block`, `load_mic_h5_info`, `load_mic_h5_calibration`,
+  `load_mic_h5_calibration_for_scmos` and `build_camera_from_mic_h5` (which returns SMLMCore's
+  `SCMOSCamera`), and for SMART files (the smart microscope) `load_smart_h5`,
+  `load_smart_h5_info` and `smart_h5_to_array`. Images load as `[y, x]` then frame, and
+  calibration maps as `(ny, nx)`, whichever layout the file stores (its `dimension_order`
+  attribute, or for a file without one the layout rule of its format). The new page
+  [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/dev/guide/h5/) documents the
+  layouts, the blocks, the calibration units and the limits: an untagged dataset is taken as
+  `[x, y]` by absence (unless a MIC file's writer is the SeqSR PC's), only
+  `Channel01/Zposition001` of a MIC file is read, an unreadable block is skipped with a warning
+  by `load_mic_h5` and `load_mic_h5_info` and is an error in `load_mic_h5_block`, and the pixel
+  size is never read from a file.
+- `detect_h5_format(path)` returns `:smart` for a file with `Main/data` and `:mic` for one with
+  `Channel01/Zposition001`: SMLMAnalysis's internal format check, made public.
+- Two fixes made in the move, each with a test that fails on SMLMAnalysis 0.2.0's code:
+  `has_calibration` of `load_mic_h5_info` is true only when the `Calibration` group holds
+  `CCDOffset`, `CCDVar` and `Gain` (an empty group reported true, and `build_camera_from_mic_h5`
+  then failed); and a data block that cannot be resolved, and a file that is neither a MIC nor a
+  SMART file, throw `ArgumentError` where they threw `ErrorException`.
+- HDF5 is a direct dependency, `HDF5 = "0.16.10, 0.17"`. The readers use `attrs` and read an
+  attribute's value through it; HDF5.jl before 0.16.10 has no `attrs`, and its `attributes`
+  returns the attribute, not its value, so the layout tags were not read there. MAT's lower
+  bound is raised from 0.10 to 0.10.3, the first MAT that works with HDF5.jl 0.16: MAT 0.10.0
+  and 0.10.1 do not allow it, and 0.10.2 allows it but uses names HDF5.jl 0.16 deprecated, which
+  SMLMio's tests report as warnings. An environment held at MAT 0.10.0 to 0.10.2 or HDF5.jl
+  before 0.16.10 can no longer add SMLMio.
+
 Changed:
 
 - `save_smite` saves the values SMITE files and the lab's packages hold, and refuses anything
