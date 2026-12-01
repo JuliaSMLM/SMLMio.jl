@@ -1,7 +1,7 @@
 name = "SMLMio"
 uuid = "b22eae6f-8030-48c8-88e1-31d49f7b605c"
 authors = ["Keith Lidke <klidke@unm.edu>"]
-version = "0.1.1-DEV"
+version = "0.1.1"
 
 [deps]
 HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
