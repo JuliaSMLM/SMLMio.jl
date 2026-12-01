@@ -157,14 +157,19 @@ function load_mic_h5_info(filepath::AbstractString)
             try
                 data_path = _resolve_data_path(f, dk)
                 dset = f[data_path]
-                ndims(dset) == 3 || throw(
+                ndims(dset) in (2, 3) || throw(
                     ArgumentError("data block \"$dk\" is a $(ndims(dset))-D dataset, not frames")
                 )
                 sz = size(dset)
+                # the image size comes from the first block with one, 2-D or 3-D; a 2-D block
+                # (one frame) has no frame count here and is skipped below, as documented
                 if h == 0
                     yx = _h5_layout(dset, _mic_default_layout(f)) == :yx
                     h, w = yx ? (sz[1], sz[2]) : (sz[2], sz[1])
                 end
+                ndims(dset) == 3 || throw(
+                    ArgumentError("data block \"$dk\" is a 2-D dataset (one frame), with no frame count")
+                )
                 n_frames += sz[3]
                 push!(frames_per_block, sz[3])
             catch e
@@ -202,7 +207,7 @@ Load raw calibration data from a MIC H5 file, in SMITE's stored units (unconvert
 
 Returns NamedTuple with (offset, variance, gain) as 2D `(ny, nx)` arrays. A map's own
 `dimension_order` wins; an untagged map takes the layout of the first data block that
-resolves to a dataset (that block's tag, else the `Writer` rule of [`load_mic_h5`](@ref)),
+resolves to a 2-D or 3-D dataset (that block's tag, else the `Writer` rule of [`load_mic_h5`](@ref)),
 even when that block is tagged `[y, x]` and the file's writer is a legacy one; a file with no
 data block uses the `Writer` rule. Legacy `[x, y]` maps are converted once. Throws
 `ArgumentError` if required calibration entries are missing (or are not datasets), a map is
@@ -330,8 +335,9 @@ rule as [`load_mic_h5`](@ref)). block_num is 1-indexed and counts every data blo
 `Channel01/Zposition001` in sorted order, readable or not, as `n_blocks` of
 [`load_mic_h5_info`](@ref) does: it is not an entry of `dataset_indices` of
 [`load_mic_h5`](@ref) once a block has been skipped there. Throws an `ArgumentError` for a
-`block_num` out of range, and an error for a block that cannot be read (where `load_mic_h5`
-warns and skips a block it cannot resolve or whose dimensions it cannot read). A block stored
+`block_num` out of range or a block that is a dataset of neither two nor three dimensions, and
+an error for a block that cannot be read (where `load_mic_h5` warns and skips a block it cannot
+resolve or whose dimensions it cannot read). A block stored
 as a 2-D dataset (one frame) is returned as a `Matrix`, `(ny, nx)`.
 """
 function load_mic_h5_block(filepath::AbstractString, block_num::Int)
@@ -345,7 +351,12 @@ function load_mic_h5_block(filepath::AbstractString, block_num::Int)
 
         dk = data_keys[block_num]
         data_path = _resolve_data_path(f, dk)
-        Float32.(_read_yx(f, f[data_path]))
+        dset = f[data_path]
+        ndims(dset) in (2, 3) || throw(
+            ArgumentError("data block \"$dk\" (block $block_num) is a $(ndims(dset))-D dataset, " *
+                "not images")
+        )
+        Float32.(_read_yx(f, dset))
     end
 end
 
@@ -365,7 +376,8 @@ converted; any other value throws `ArgumentError`, for any block of the file). U
 datasets follow the file's writer: Metadata `Writer` starting `"MicroscopeSeqSR"` is
 `[y, x]`; otherwise (no `Writer`, or another one) the file is legacy MATLAB `[x, y]` and
 data and calibration maps are converted once, at load. An untagged calibration map takes the
-layout of the first data block that resolves to a dataset (its tag, or the file's writer rule),
+layout of the first data block that resolves to a 2-D or 3-D dataset (its tag, or the file's
+writer rule),
 which can differ from the writer rule when that block is tagged.
 
 The layout rule works by absence: a file without tags whose `Writer` does not start with

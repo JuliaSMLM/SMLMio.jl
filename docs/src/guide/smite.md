@@ -263,12 +263,14 @@ replaced). It contains:
   `metadata["smite_defaulted_fields"]` with its raw value empty in the metadata, whose emitters
   still all hold the default, is saved empty (an empty `ConnectID` stays empty). A field whose
   values the loader used as given, one per localization (even when that number equals the number
-  of datasets), is saved from the emitters like any other.
+  of datasets), is saved from the emitters like any other. A field absent from the file loads as
+  its default, with no raw value in the metadata, and is saved as the default column unless the
+  emitters were edited.
 
 Loading the saved file gives back the emitters' positions, uncertainties, photons, background,
 frames, datasets and track ids, and `n_frames` and `n_datasets`. Frames, datasets, track ids and
 the counts come back exactly when they fit Julia's native `Int` (always on 64-bit Julia; on
-32-bit Julia a value above 2^31 - 1, which `save_smite` can write, cannot be loaded). The other
+32-bit Julia a value above 2^31 - 1 or below -2^31, which `save_smite` can write, cannot be loaded). The other
 values come back up to the precision the file stores: single when every value of the column is
 `Float32` (and a `Float32` camera's pixel size), otherwise double. Positions go through SMITE's
 pixels, `X = (x - x_edge) / pixel_size + 0.5`, and come back rounded to the nearest value the

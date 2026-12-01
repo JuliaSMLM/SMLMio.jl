@@ -905,3 +905,69 @@ end
         @test err isa ArgumentError
     end
 end
+
+# Review round 3 of release 0.1.1: each of these fails on 310fc4a.
+
+@testset "load_mic_h5_info reports the size of a file whose only block is 2-D" begin
+    mktempdir() do dir
+        frame = Float32[10y + x for y in 1:2, x in 1:3]
+        for (name, kw) in (("tagged", (tag = "y,x",)), ("legacy", (stored_xy = true,)))
+            path = joinpath(dir, "one2d_$name.h5")
+            _write_mic(path, [frame]; kw...)
+            skipped = r"skipping unreadable data block \"Data0001\""
+            info = @test_logs (:warn, skipped) match_mode = :any load_mic_h5_info(path)
+            @test (info.height, info.width) == (2, 3)
+            # the frame count stays the documented one: a 2-D block is not counted
+            @test info.n_blocks == 1 && info.n_frames == 0 && isempty(info.frames_per_block)
+            @test size(load_mic_h5(path)[1]) == (2, 3, 1)
+        end
+    end
+end
+
+@testset "load_mic_h5_block refuses a block that is neither 2-D nor 3-D" begin
+    mktempdir() do dir
+        for (name, kw) in (
+                ("tagged", (tag = "y,x,frame",)), ("legacy", NamedTuple()),
+                ("writer", (writer = "MicroscopeSeqSR 0.1.0-DEV",)),
+            )
+            for (rank, arr) in ((1, rand(UInt16, 4)), (4, rand(UInt16, 4, 4, 3, 2)))
+                path = joinpath(dir, "rank$(rank)_$name.h5")
+                HDF5.h5open(path, "w") do f
+                    md = HDF5.create_group(f, "Metadata")
+                    haskey(kw, :writer) && (HDF5.attrs(md)["Writer"] = kw.writer)
+                    g = HDF5.create_group(f, "Channel01/Zposition001")
+                    g["Data0001"] = arr
+                    g["Data0002"] = rand(UInt16, 4, 4, 3)
+                    haskey(kw, :tag) && (HDF5.attrs(g["Data0001"])["dimension_order"] = kw.tag)
+                end
+                err = try
+                    load_mic_h5_block(path, 1)
+                catch e
+                    e
+                end
+                @test err isa ArgumentError && occursin("Data0001", err.msg)
+                @test size(load_mic_h5_block(path, 2)) == (4, 4, 3)
+            end
+        end
+    end
+end
+
+@testset "untagged calibration maps take the layout of the first 2-D or 3-D data block" begin
+    mktempdir() do dir
+        path = joinpath(dir, "rank1_first.h5")
+        maps = _layout_maps()
+        HDF5.h5open(path, "w") do f
+            g = HDF5.create_group(f, "Channel01/Zposition001")
+            g["Data0001"] = rand(UInt16, 4)
+            HDF5.attrs(g["Data0001"])["dimension_order"] = "y,x"
+            g["Data0002"] = UInt16.(_layout_xy(_layout_yx()))
+            HDF5.attrs(g["Data0002"])["dimension_order"] = "x,y,frame"
+            cg = HDF5.create_group(f, "Calibration")
+            for (k, m) in (("CCDOffset", maps.offset), ("CCDVar", maps.variance), ("Gain", maps.gain))
+                cg[k] = permutedims(m)         # stored [x, y], untagged
+            end
+        end
+        cal = load_mic_h5_calibration(path)
+        @test cal.offset == maps.offset       # taken from Data0002's "x,y,frame", not the rank-1 tag
+    end
+end

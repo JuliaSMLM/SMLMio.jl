@@ -74,12 +74,13 @@ Changed:
   full disk, a file size limit, a lost share, an interruption) left the file partly written, a
   write cut short without an error reported success, saves running at once could share one
   temporary file (named from the process id and the clock), and with HDF5 file locking on,
-  replacing a file another program had open emptied it. Now, by the stage that fails: creating
-  the new file beside the old one fails as an `ArgumentError`, and an error while writing it
-  (MAT refusing a value, a full disk, a lost share) is MAT's or HDF5.jl's; either leaves the old
-  file as it was, and a program reading the old file goes on reading it. A rename that fails or
-  is interrupted keeps the new file, complete, and names it (an `ErrorException` from
-  `save_smite`; a warning first for an interruption), and the old file may be changed by then:
+  replacing a file another program had open emptied it. Now, by the operation that fails: creating
+  the new file beside the old one fails as an `ArgumentError` (a full disk, or a folder that
+  refuses a new file), or as `save_smite`'s own error when it finds no unused name; writing it
+  fails with MAT's or HDF5.jl's error. Either leaves the old file as it was, and a program
+  reading the old file goes on reading it. A rename that fails keeps the new file, complete, and
+  names it in an `ErrorException` from `save_smite`; an interrupted rename warns, naming the
+  kept file, and passes the interrupt on. The old file may be changed by then:
   on the lab's network share (CIFS) a file another program has open cannot be replaced, and the
   share then deletes the old file, so the name can hold neither file and the kept file holds the
   data; on NFS a rename can complete and still report an error, which leaves the new contents
@@ -88,7 +89,7 @@ Changed:
   is owned by whoever saves and has the folder's usual mode for a new file (0.1.0 kept the old
   file's owner, mode and hard links), and a save needs permission to create a file in the folder
   and room for the new file beside the old one. 0.1.0's check of free space before a save is
-  gone: a full disk now fails while the new file is written, as above.
+  gone; a full disk now fails at the operation above that meets it.
 
 Fixed in 0.1.0's SMITE I/O; each fix has a test that fails without it:
 
