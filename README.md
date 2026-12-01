@@ -1,7 +1,8 @@
 # SMLMio
 
 SMLMio reads and writes the lab's file formats for single-molecule localization microscopy (SMLM)
-data. It provides SMITE `.mat` file I/O using SMLMCore's emitters and cameras.
+data. It provides SMITE `.mat` file I/O using SMLMCore's emitters and cameras, and readers for the
+raw camera files of the lab's microscopes (MIC) and of the smart microscope (SMART), both HDF5.
 
 [![CI](https://github.com/JuliaSMLM/SMLMio.jl/actions/workflows/CI.yml/badge.svg)](https://github.com/JuliaSMLM/SMLMio.jl/actions/workflows/CI.yml)
 [![Docs: stable](https://img.shields.io/badge/docs-stable-blue.svg)](https://JuliaSMLM.github.io/SMLMio.jl/stable)
@@ -51,7 +52,8 @@ with SMITE results changed as the [CHANGELOG](https://github.com/JuliaSMLM/SMLMi
 
 See the [documentation](https://JuliaSMLM.github.io/SMLMio.jl/stable/) for the
 [tutorial](https://JuliaSMLM.github.io/SMLMio.jl/stable/tutorial/),
-[SMITE files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/smite/) and the
+[SMITE files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/smite/),
+[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) and the
 [API](https://JuliaSMLM.github.io/SMLMio.jl/stable/api/).
 
 ## License

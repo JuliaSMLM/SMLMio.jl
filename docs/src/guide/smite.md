@@ -156,8 +156,8 @@ for a rename it carried out), the error says the save may have completed, and na
 check.
 
 HDF5.jl before 0.16.13 does not lock its calls into the HDF5 library, so with those versions
-(MAT allows HDF5.jl 0.14 and later) use MAT and HDF5 from one thread at a time in the whole
-session: loads and saves, SMLMio's and any other.
+(SMLMio allows HDF5.jl 0.16.10 and later) use MAT and HDF5 from one thread at a time in the whole
+session: loads and saves, SMLMio's and any other, the MIC and SMART readers included.
 
 The saved file is a new file, not the old one rewritten: it is owned by whoever saves and has
 the mode the folder gives a new file, and a hard link to the old file keeps the old contents.
