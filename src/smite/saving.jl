@@ -46,9 +46,11 @@ Which fields are written, which are dropped and what a load gives back are on th
   key that is not a string, on a custom SMLD) fails with another error, before anything is
   written.
 
-- A load gives back positions to the precision the file stores (single when every value of the
-  column is `Float32`); a position closer to a pixel's center than that precision resolves comes
-  back as the center.
+- A load gives back positions rounded to the nearest value the file holds for
+  `X = (x - x_edge) / pixel_size + 0.5` (single when every value of the column is `Float32`): a
+  position closer to such a value than the stored precision resolves comes back as that value.
+  With 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is stored as `X = 0.5f0`,
+  the camera's corner (x = 0), and loads as 0; the first pixel's center is `X = 1`, x = 0.05 µm.
 
 # Example
 ```jldoctest

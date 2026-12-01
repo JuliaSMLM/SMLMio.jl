@@ -144,8 +144,9 @@ Only these checks give an `ArgumentError`. An SMLD that lacks what `save_smite` 
 with another error, still before anything is written: an emitter type without the fitted
 fields (an `Emitter2D` has no `bg`) with the error for the missing property, and a custom
 `AbstractSMLD` whose metadata has a key that is not a string (a `Symbol`) with a `MethodError`
-from the metadata copy, before the key check. A failure inside MAT or the file system is
-that library's error (below).
+from the metadata copy, before the key check. A failed write is an error from MAT or HDF5.jl; a
+failed rename is an `ErrorException` from `save_smite` that names the kept file and quotes the
+system's error (below).
 
 The file holds an `SMD` variable in SMITE's layout (MATLAB v7.3), which the loaders read. It
 holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file.
@@ -255,22 +256,26 @@ replaced). It contains:
   warning. To save such a field by row, list it there with one value per file row. This applies
   to data loaded from SMITE; metadata on other data is written as given.
 - `Photons_SE`, `Bg_SE`, `DatasetNum` and `ConnectID` from the emitters' current values
-  (`σ_photons`, `σ_bg`, `dataset`, `track_id`), so an edit since loading is saved, and a field
-  that loaded as its default (above) is saved as the default column unless it is written back
-  empty: a field the file left empty, listed in `metadata["smite_defaulted_fields"]` with its
-  raw value empty in the metadata, whose emitters still all hold the default (`NaN`, 1 or 0), is
-  saved empty (an empty `ConnectID` stays empty). A field the file held with one value per
-  dataset is saved as the default column it loaded as, or as the emitters' edited values; its
-  per-dataset values are not saved.
+  (`σ_photons`, `σ_bg`, `dataset`, `track_id`), so an edit since loading is saved. A field the
+  loader replaced with its default (`NaN`, 1 or 0) because the file held it with another
+  number of values than localizations (one per dataset, say) is saved as that default column
+  unless edited; its raw values are not saved. A field the file left empty, listed in
+  `metadata["smite_defaulted_fields"]` with its raw value empty in the metadata, whose emitters
+  still all hold the default, is saved empty (an empty `ConnectID` stays empty). A field whose
+  values the loader used as given, one per localization (even when that number equals the number
+  of datasets), is saved from the emitters like any other.
 
 Loading the saved file gives back the emitters' positions, uncertainties, photons, background,
-frames, datasets and track ids, and `n_frames` and `n_datasets`. Frames, datasets and track ids,
-and the counts, come back exactly. The other values come back up to the precision the file
-stores: single when every value of the column is `Float32` (and a `Float32` camera's pixel
-size), otherwise double. Positions go through SMITE's pixels, `X = (x - x_edge) / pixel_size +
-0.5`, so a position closer to a pixel's center than the stored precision resolves comes back as
-that center: with 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is stored as
-`X = 0.5f0` and loads as 0. It does not give back:
+frames, datasets and track ids, and `n_frames` and `n_datasets`. Frames, datasets, track ids and
+the counts come back exactly when they fit Julia's native `Int` (always on 64-bit Julia; on
+32-bit Julia a value above 2^31 - 1, which `save_smite` can write, cannot be loaded). The other
+values come back up to the precision the file stores: single when every value of the column is
+`Float32` (and a `Float32` camera's pixel size), otherwise double. Positions go through SMITE's
+pixels, `X = (x - x_edge) / pixel_size + 0.5`, and come back rounded to the nearest value the
+file holds for `X`, so a position closer to such a value than the stored precision resolves
+comes back as that value: with 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is
+stored as `X = 0.5f0`, the camera's corner (x = 0), and loads as 0; the first pixel's center is
+`X = 1`, x = 0.05 µm. It does not give back:
 
 - `σ_xy`, and in 3D `σ_xz` and `σ_yz`: SMITE has no covariance fields; they load as 0.
 - `id`: it loads as the row in the new file.

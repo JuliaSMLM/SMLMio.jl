@@ -999,9 +999,10 @@ end
     @test SMLMio._lab_whole(lim, lim) && !SMLMio._lab_whole(lim - 1, lim)
     # the saver's error text states the same limit
     cam = IdealCamera(1:8, 1:8, 0.1)
-    e = Emitter2DFit{Float64}(1.0, 1.0, 100.0, 1.0, 0.01, 0.01, 1.0, 0.1; frame = 1)
     mktempdir() do dir
-        smld = SMLMCore.BasicSMLD([e], cam, Int(lim) + 1, 1, Dict{String,Any}())
+        # n_frames stays an Int64: converting 2^53 + 1 to a native Int would throw on 32-bit Julia
+        # before the saver is reached
+        smld = AnyCountSMLD([_anyloc()], cam, lim + 1, 1, Dict{String,Any}())
         err = try
             save_smite(smld, dir, "big.mat")
         catch ex

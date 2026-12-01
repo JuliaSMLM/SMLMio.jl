@@ -61,8 +61,8 @@ The stored layout is read from the dataset's `dimension_order` attribute (`"y,x,
 converted; any other value throws `ArgumentError`). A file without the attribute is legacy
 `[x, y]` (written before 2026-01-29) and is converted once here: the rule works by absence,
 so a file without the attribute is always taken as `[x, y]`. A file without `Main/data`
-(a MIC file, say) is a `KeyError`, and a `frame_range` past the last frame an
-`HDF5.API.H5Error`: see [`detect_h5_format`](@ref). See lab decision 0040,
+(a MIC file, say) is an error from HDF5.jl, as is a `frame_range` past the last frame: see
+[`detect_h5_format`](@ref). See lab decision 0040,
 [SMLMDocs `pixels.md`](https://JuliaSMLM.github.io/SMLMDocs.jl/dev/pixels/) and
 [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 

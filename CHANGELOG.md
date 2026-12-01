@@ -6,38 +6,21 @@ Added:
 
 - Readers for raw camera files in HDF5, moved from SMLMAnalysis's main branch after its 0.2.0
   release (where its readers were last changed) with the same names, arguments and return values
-  (a path may now be any string type): for MIC files (the lab's
-  microscopes, written by the legacy MATLAB software or by the SeqSR PC's Julia package)
-  `load_mic_h5`, `load_mic_h5_block`, `load_mic_h5_info`, `load_mic_h5_calibration`,
-  `load_mic_h5_calibration_for_scmos` and `build_camera_from_mic_h5` (which returns SMLMCore's
-  `SCMOSCamera`), and for SMART files (the smart microscope) `load_smart_h5`,
-  `load_smart_h5_info` and `smart_h5_to_array`. Images load as `[y, x]` then frame, and
-  calibration maps as `(ny, nx)`, whichever layout the file stores (its `dimension_order`
-  attribute, or for a file without one the layout rule of its format). The new page
+  (a path may now be any string type): for MIC files (the lab's microscopes, written by the
+  legacy MATLAB software or by the SeqSR PC's Julia package) `load_mic_h5`, `load_mic_h5_block`,
+  `load_mic_h5_info`, `load_mic_h5_calibration`, `load_mic_h5_calibration_for_scmos` and
+  `build_camera_from_mic_h5` (which returns SMLMCore's `SCMOSCamera`), and for SMART files (the
+  smart microscope) `load_smart_h5`, `load_smart_h5_info` and `smart_h5_to_array`. The new page
   [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) documents the
-  layouts, the blocks, the calibration units and the limits: an untagged dataset is taken as
-  `[x, y]` by absence (unless a MIC file's writer is the SeqSR PC's), an untagged calibration map
-  takes the layout of the first data block that resolves (that block's tag, or the file's writer
-  rule), only `Channel01/Zposition001` of a MIC file is read, a block that cannot be resolved to a dataset or
-  whose dimensions cannot be read is skipped with a warning by `load_mic_h5` and
-  `load_mic_h5_info` and is an error in `load_mic_h5_block` (a failure while reading pixels is an
-  error in `load_mic_h5` and `load_mic_h5_block`, and not seen by `load_mic_h5_info`, which reads
-  no pixels), `dataset_indices` of `load_mic_h5` number the readable blocks, which after a
-  skipped block differ from the block numbers of `load_mic_h5_block` and `n_blocks` (a block
-  stored as a 2-D dataset is skipped by `load_mic_h5_info`, which leaves it out of `n_frames`
-  and `frames_per_block`, and read by `load_mic_h5` as one frame), a SMART reader on a MIC file
-  or a MIC reader on a SMART file is a `KeyError` (`detect_h5_format` tells which a file is), and
-  the pixel size is never read from a file. Images load in the dataset's stored element type
-  (`UInt16` in the smart microscope's files), and `load_smart_h5_info` returns `filepath` as
-  given.
+  layouts, the blocks, the calibration units, the errors and the limits.
 - Differences from the registered SMLMAnalysis 0.2.0, the first two already in SMLMAnalysis's
   main branch: `load_mic_h5` takes `frame_range` (a `UnitRange`, counting frames over the whole
   acquisition, selecting within the `max_frames` and `max_blocks` limits) and reads only the part
   of each block it needs, and a block with no frames no longer ends the read early (0.2.0 left
   the frames after it uninitialized); `load_mic_h5_calibration`,
   `load_mic_h5_calibration_for_scmos` and `build_camera_from_mic_h5` on a file without the
-  `Calibration` maps throw an `ArgumentError` naming the missing entries where 0.2.0 threw a
-  `KeyError`; in `load_mic_h5`, a `max_frames` below 0 or a `max_blocks` below 1 is an
+  `Calibration` maps throw an `ArgumentError` naming the missing entries where 0.2.0 gave an
+  error from HDF5.jl; in `load_mic_h5`, a `max_frames` below 0 or a `max_blocks` below 1 is an
   `ArgumentError` naming the keyword (0.2.0: an `ArgumentError` about array dimensions for a
   negative `max_frames`, a `BoundsError` for a `max_blocks` of 0 or below; SMLMAnalysis's main
   branch returns an empty stack for a negative `max_frames`); `load_mic_h5` with no readable block
@@ -50,19 +33,19 @@ Added:
   looks for `Main/data` first and stops when it finds it; when its lookup reached an object that
   is not a group (a dataset or a committed datatype) or a link to nothing at `Main` or
   `Channel01` (`Main` itself, or `Channel01` in a file without `Main/data`), it threw a
-  `MethodError` or an `HDF5.API.H5Error`. Such a file is now judged by
+  `MethodError` or an error from HDF5.jl. Such a file is now judged by
   its other path, or is an `ArgumentError`; a file with `Main/data` is `:smart` whatever
   `Channel01` is, as before. A link to nothing at `Main/data` or `Channel01/Zposition001` still
   counts as the name being there, as in the internal check.
 - Two fixes made in the move, each with a test that fails on SMLMAnalysis's code:
   `has_calibration` of `load_mic_h5_info` is true only when the `Calibration` group holds
   `CCDOffset`, `CCDVar` and `Gain` as datasets (an empty group reported true, and
-  `build_camera_from_mic_h5` then failed; so did an entry that is a group); and `load_mic_h5_block` on a block that resolves to no dataset (a block group
+  `build_camera_from_mic_h5` then failed; so did one of the three that is a group); and `load_mic_h5_block` on a block that resolves to no dataset (a block group
   that holds no dataset of its name, or a block name that is neither a group nor a dataset), and
   `detect_h5_format` on a file in which both lookups finish and find neither path, throw
   `ArgumentError` where they
   threw `ErrorException` (`load_mic_h5` and `load_mic_h5_info` skip such a block with
-  a warning, as before; a block that is itself a link to nothing is an `HDF5.API.H5Error` in
+  a warning, as before; a block that is itself a link to nothing is an error from HDF5.jl in
   `load_mic_h5_block`, as before).
 - HDF5 is a direct dependency, `HDF5 = "0.16.10, 0.17"`. The readers use `attrs` and read an
   attribute's value through it; HDF5.jl before 0.16.10 has no `attrs`, and its `attributes`
@@ -91,19 +74,21 @@ Changed:
   full disk, a file size limit, a lost share, an interruption) left the file partly written, a
   write cut short without an error reported success, saves running at once could share one
   temporary file (named from the process id and the clock), and with HDF5 file locking on,
-  replacing a file another program had open emptied it. Now a failed save leaves the old file
-  as it was, a program reading the old file goes on reading it, and saves running at once each
-  write a whole file. The saved file is a new file: it is owned by whoever saves and has the
-  folder's usual mode for a new file (0.1.0 kept the old file's owner, mode and hard links), and
-  a save needs permission to create a file in the folder and room for the new file beside the
-  old one. 0.1.0's check of free space before a save is gone: a full disk now fails while the
-  new file is written (with MAT's or HDF5's error), which leaves the old file as it was. A
-  rename that fails, or is interrupted, keeps the new file, complete, and names it: on the
-  lab's network share (CIFS), a file another program has open cannot be replaced, and the share
-  then deletes the old file, so the name can hold neither file and the kept file holds the
-  data. On NFS a rename can complete and still report an error: the new contents are then at
-  the target and no new file is kept, and the error says the save may have completed and names
-  the path to check.
+  replacing a file another program had open emptied it. Now, by the stage that fails: creating
+  the new file beside the old one fails as an `ArgumentError`, and an error while writing it
+  (MAT refusing a value, a full disk, a lost share) is MAT's or HDF5.jl's; either leaves the old
+  file as it was, and a program reading the old file goes on reading it. A rename that fails or
+  is interrupted keeps the new file, complete, and names it (an `ErrorException` from
+  `save_smite`; a warning first for an interruption), and the old file may be changed by then:
+  on the lab's network share (CIFS) a file another program has open cannot be replaced, and the
+  share then deletes the old file, so the name can hold neither file and the kept file holds the
+  data; on NFS a rename can complete and still report an error, which leaves the new contents
+  at the target and no kept file, and the error says the save may have completed and names the
+  path to check. Saves running at once each write a whole file. The saved file is a new file: it
+  is owned by whoever saves and has the folder's usual mode for a new file (0.1.0 kept the old
+  file's owner, mode and hard links), and a save needs permission to create a file in the folder
+  and room for the new file beside the old one. 0.1.0's check of free space before a save is
+  gone: a full disk now fails while the new file is written, as above.
 
 Fixed in 0.1.0's SMITE I/O; each fix has a test that fails without it:
 

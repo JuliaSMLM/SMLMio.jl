@@ -5,8 +5,7 @@ File reading and writing for single-molecule localization microscopy (SMLM) data
 
 The emitters and cameras it reads and writes are SMLMCore's. The SMITE loaders return SMLMio's
 [`SmiteSMLD`](@ref), an SMLMCore `AbstractSMLD`, and [`save_smite`](@ref) writes any SMLD of fit
-emitters. The MIC and SMART readers return image arrays (with the block of each frame, a file's
-info or a camera, as named below), not SMLDs. Positions are in µm, as in SMLMCore.
+emitters. Positions are in µm, as in SMLMCore.
 
 # Formats
 - SMITE, the lab's MATLAB package: [`SmiteSMD`](@ref) names a `.mat` file, [`load_smite_2d`](@ref)
@@ -16,7 +15,13 @@ info or a camera, as named below), not SMLDs. Positions are in µm, as in SMLMCo
   [`load_mic_h5`](@ref), [`load_mic_h5_block`](@ref), [`load_mic_h5_info`](@ref) and
   [`build_camera_from_mic_h5`](@ref) read MIC files, [`load_smart_h5`](@ref) and
   [`smart_h5_to_array`](@ref) SMART files, and [`detect_h5_format`](@ref) tells which a file
-  is. Images come as `[y, x]` then frame. See [MIC and SMART files](@ref).
+  is. These return no SMLDs: [`load_mic_h5`](@ref) returns an image stack and the block of each
+  frame, [`load_mic_h5_block`](@ref) and [`load_smart_h5`](@ref) an image array,
+  [`smart_h5_to_array`](@ref) an image array and the file's info, [`load_mic_h5_info`](@ref),
+  [`load_mic_h5_calibration`](@ref), [`load_mic_h5_calibration_for_scmos`](@ref) and
+  [`load_smart_h5_info`](@ref) a named tuple, [`build_camera_from_mic_h5`](@ref) a camera, and
+  [`detect_h5_format`](@ref) a symbol. Images come as `[y, x]` then frame. See
+  [MIC and SMART files](@ref).
 
 # Example
 ```julia
