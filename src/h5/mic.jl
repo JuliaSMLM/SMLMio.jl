@@ -194,7 +194,8 @@ of the data.
 
 Use [`load_mic_h5_calibration_for_scmos`](@ref) to convert these to SCMOSCamera's units.
 A file without the maps, or with an empty `Calibration` group, throws an `ArgumentError`
-naming the missing entries. See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+naming the missing entries. See
+[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 """
 function load_mic_h5_calibration(filepath::AbstractString)
     return h5open(filepath, "r") do f
@@ -264,8 +265,9 @@ The camera's per-pixel maps are `(ny, nx)` and line up with `[y, x]` images from
 [`load_mic_h5`](@ref) (lab image layout, SMLMDocs `pixels.md`).
 
 Pixel size is never read from the file, whatever the file stores: it must be provided, and
-so must the QE unless it is 1. A file without all three maps (see `has_calibration` of [`load_mic_h5_info`](@ref))
-throws an `ArgumentError`. See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+so must the QE unless it is 1. A file without all three maps (see `has_calibration` of
+[`load_mic_h5_info`](@ref)) throws an `ArgumentError`. See
+[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 # Arguments
 - `filepath`: Path to MIC H5 file with Calibration/ group
@@ -287,7 +289,7 @@ function build_camera_from_mic_h5(filepath::AbstractString; pixel_size::Real, qe
 end
 
 """
-    load_mic_h5_block(filepath, block_num::Int) -> Array{Float32,3}
+    load_mic_h5_block(filepath, block_num::Int) -> Array{Float32,3} or Matrix{Float32}
 
 Load a single data block from MIC H5 file as `(ny, nx, frames)`, `[y, x]` (same layout
 rule as [`load_mic_h5`](@ref)). block_num is 1-indexed and counts every data block of
@@ -319,7 +321,7 @@ end
 Load MIC dSTORM H5 file. Each block becomes a "dataset".
 `max_blocks` keeps the first blocks and `max_frames` the first frames; `frame_range` selects
 acquisition frames within those limits, and only the overlapping portions of data blocks are
-read. A `max_frames` or `max_blocks` below 0 is an `ArgumentError`.
+read. A `max_frames` below 0 or `max_blocks` below 1 is an `ArgumentError`.
 
 Images follow the lab image layout (decision 0040, SMLMDocs `pixels.md`
 <https://JuliaSMLM.github.io/SMLMDocs.jl/dev/pixels/>): `[y, x]` then frame. Each
@@ -338,10 +340,12 @@ positions are ignored without a warning. A data block that cannot be resolved to
 or whose dimensions cannot be read, is skipped with a warning (a failure while reading its
 pixels is an error), so `dataset_indices` number the readable blocks only: after a skipped
 block they differ from the block numbers of [`load_mic_h5_block`](@ref) (with a skipped second
-block, the third block is entry 2 of `dataset_indices` and block 3 of `load_mic_h5_block`). A
+block, the frames of the third block have the value 2 in `dataset_indices` and are block 3 for
+`load_mic_h5_block`). A
 block stored as a 2-D dataset (one frame) is read as one frame. Without `frame_range`,
 `max_frames` or `max_blocks`, everything is read as `Float32`, four bytes per pixel in
-memory: read a long acquisition by `frame_range` or block by block. Pixel size is not read. See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+memory: read a long acquisition by `frame_range` or block by block. Pixel size is not read.
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 Returns:
 - images: 3D array (ny × nx × n_frames), `[y, x]`
@@ -361,8 +365,8 @@ function load_mic_h5(
     )
     max_frames === nothing || max_frames >= 0 ||
         throw(ArgumentError("max_frames must be 0 or more, got $max_frames"))
-    max_blocks === nothing || max_blocks >= 0 ||
-        throw(ArgumentError("max_blocks must be 0 or more, got $max_blocks"))
+    max_blocks === nothing || max_blocks >= 1 ||
+        throw(ArgumentError("max_blocks must be 1 or more, got $max_blocks"))
     return h5open(filepath, "r") do f
         # Find all data blocks
         data_keys = _mic_data_keys(f)

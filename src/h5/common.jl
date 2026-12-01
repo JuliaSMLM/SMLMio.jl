@@ -8,13 +8,17 @@
 # Whether a (possibly nested) path exists in an HDF5 file, walked group by group: a name that
 # is missing, or that is a dataset where a group is needed (a dataset named `Main`, say), makes
 # the path absent, never an error. Anything that cannot be opened along the way also counts as
-# absent, but a real interrupt must still propagate.
-function _h5_exists(f, path)
+# absent, but a real interrupt must still propagate. The final name is opened, so a link to
+# nothing is absent, unless `link = true`: then only the final link in its parent group must
+# exist, as `haskey` says, and a dangling link counts (the format check, as in SMLMAnalysis).
+function _h5_exists(f, path; link = false)
     obj = f
     try
-        for part in String.(split(path, '/'; keepempty = false))   # HDF5.jl 0.16 wants a String
+        parts = String.(split(path, '/'; keepempty = false))   # HDF5.jl 0.16 wants a String
+        for (i, part) in enumerate(parts)
             obj isa Union{HDF5.File, Group} || return false
             haskey(obj, part) || return false
+            link && i == length(parts) && return true
             child = obj[part]
             obj === f || close(obj)
             obj = child
@@ -53,7 +57,9 @@ MIC file (it has `Channel01/Zposition001`, read by [`load_mic_h5`](@ref)). A fil
 `:smart`. Throws an `ArgumentError` naming the file when it has neither, as a SMART
 cell-finding snapshot or an SMLD file does. The structure is looked up group by group, so a
 file where `Main` or `Channel01` is a dataset, not a group, is an `ArgumentError` too (or `:mic`
-or `:smart` by its other path). See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+or `:smart` by its other path). A link to nothing at `Main/data` or `Channel01/Zposition001`
+counts as the name being there. See
+[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 # Example
 ```julia
@@ -66,9 +72,9 @@ images = format === :mic ? load_mic_h5("path/to/data.h5"; max_blocks = 1)[1] :
 """
 function detect_h5_format(path::AbstractString)
     return h5open(path, "r") do f
-        if _h5_exists(f, "Main/data")
+        if _h5_exists(f, "Main/data"; link = true)
             return :smart
-        elseif _h5_exists(f, "Channel01/Zposition001")
+        elseif _h5_exists(f, "Channel01/Zposition001"; link = true)
             return :mic
         else
             throw(

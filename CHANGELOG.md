@@ -20,7 +20,8 @@ Added:
   `Channel01/Zposition001` of a MIC file is read, a block that cannot be resolved to a dataset or
   whose dimensions cannot be read is skipped with a warning by `load_mic_h5` and
   `load_mic_h5_info` and is an error in `load_mic_h5_block` (a failure while reading pixels is an
-  error everywhere), `dataset_indices` of `load_mic_h5` number the readable blocks, which after a
+  error in `load_mic_h5` and `load_mic_h5_block`, and not seen by `load_mic_h5_info`, which reads
+  no pixels), `dataset_indices` of `load_mic_h5` number the readable blocks, which after a
   skipped block differ from the block numbers of `load_mic_h5_block` and `n_blocks`, and the
   pixel size is never read from a file.
 - Differences from the registered SMLMAnalysis 0.2.0, the first two already in SMLMAnalysis's
@@ -30,14 +31,16 @@ Added:
   the frames after it uninitialized); `load_mic_h5_calibration`,
   `load_mic_h5_calibration_for_scmos` and `build_camera_from_mic_h5` on a file without the
   `Calibration` maps throw an `ArgumentError` naming the missing entries where 0.2.0 threw a
-  `KeyError`; a `max_frames` or `max_blocks` below 0 is an `ArgumentError` naming the keyword
-  (0.2.0: an `ArgumentError` about array dimensions for `max_frames`, a `BoundsError` for
-  `max_blocks`; `max_blocks = 0` is still a `BoundsError`; SMLMAnalysis's main branch returns an
-  empty stack for a negative `max_frames`).
+  `KeyError`; in `load_mic_h5`, a `max_frames` below 0 or a `max_blocks` below 1 is an
+  `ArgumentError` naming the keyword (0.2.0: an `ArgumentError` about array dimensions for a
+  negative `max_frames`, a `BoundsError` for a `max_blocks` of 0 or below; SMLMAnalysis's main
+  branch returns an empty stack for a negative `max_frames`). `smart_h5_to_array` with a negative
+  `max_frames` still returns an empty stack, as in 0.2.0.
 - `detect_h5_format(path)` returns `:smart` for a file with `Main/data` and `:mic` for one with
   `Channel01/Zposition001`: SMLMAnalysis's internal format check, made public. A file in which
   `Main` or `Channel01` is a dataset, not a group, is judged by its other path, or is an
-  `ArgumentError` (the internal check threw a `MethodError`).
+  `ArgumentError` (the internal check threw a `MethodError`); a link to nothing at `Main/data`
+  or `Channel01/Zposition001` still counts as the name being there, as in the internal check.
 - Two fixes made in the move, each with a test that fails on SMLMAnalysis's code:
   `has_calibration` of `load_mic_h5_info` is true only when the `Calibration` group holds
   `CCDOffset`, `CCDVar` and `Gain` (an empty group reported true, and `build_camera_from_mic_h5`

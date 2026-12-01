@@ -40,7 +40,8 @@ function _write_mic(
         flat && H5.create_group(f, "Channel01/Zposition001")
         for (i, b) in enumerate(blocks)
             dk = "Data" * lpad(i, 4, '0')
-            g = flat ? f["Channel01/Zposition001"] : H5.create_group(f, "Channel01/Zposition001/$dk")
+            g = flat ? f["Channel01/Zposition001"] :
+                H5.create_group(f, "Channel01/Zposition001/$dk")
             g[dk] = round.(UInt16, st(b, stored_xy))
             btag = tag isa AbstractVector ? tag[i] : tag
             btag === nothing || (H5.attrs(g[dk])["dimension_order"] = btag)
@@ -533,7 +534,8 @@ end
         for name in ("snapshot.h5", "empty.h5")
             other = joinpath(dir, name)
             HDF5.h5open(other, "w") do f
-                name == "snapshot.h5" && (HDF5.create_group(f, "Main")["image"] = rand(UInt16, 4, 3))
+                name == "snapshot.h5" &&
+                    (HDF5.create_group(f, "Main")["image"] = rand(UInt16, 4, 3))
             end
             err = try
                 detect_h5_format(other)
@@ -580,12 +582,18 @@ end
     end
 end
 
-# Behavior kept from SMLMAnalysis's main branch (7f5f147), pinned here.
+# Behavior of SMLMAnalysis's main branch (7f5f147) that is kept, pinned here: flat block
+# datasets, dataset_indices after a skipped block, a block stored as a 2-D dataset. The two
+# testsets after them pin behavior that is new in this move: negative limits, and
+# detect_h5_format on files where a name is a dataset.
 
 @testset "flat MIC datasets (no block group) load like block groups" begin
     mktempdir() do dir
         b1, b2 = _layout_yx(3), _layout_yx(2) .+ 5000.0f0
-        for kw in ((stored_xy = true,), (tag = "y,x,frame",), (writer = "MicroscopeSeqSR 0.1.0-DEV",))
+        for kw in (
+                (stored_xy = true,), (tag = "y,x,frame",),
+                (writer = "MicroscopeSeqSR 0.1.0-DEV",),
+            )
             flat, grouped = joinpath(dir, "flat.h5"), joinpath(dir, "grouped.h5")
             _write_mic(flat, [b1, b2]; flat = true, kw...)
             _write_mic(grouped, [b1, b2]; kw...)
@@ -602,7 +610,10 @@ end
     mktempdir() do dir
         path = joinpath(dir, "limits.h5")
         _write_mic(path, [_layout_yx(3), _layout_yx(2)]; tag = "y,x,frame")
-        for kw in ((max_frames = -1,), (max_blocks = -1,), (max_frames = -5, frame_range = 1:2))
+        for kw in (
+                (max_frames = -1,), (max_blocks = -1,), (max_blocks = 0,),
+                (max_frames = -5, frame_range = 1:2),
+            )
             err = try
                 load_mic_h5(path; kw...)
             catch e
@@ -629,10 +640,11 @@ end
             end
             HDF5.create_group(g, "Data0002")      # a group without its dataset
         end
-        images, indices = @test_logs (:warn, r"skipping unreadable data block \"Data0002\"") match_mode = :any load_mic_h5(path)
+        skipped2 = r"skipping unreadable data block \"Data0002\""
+        images, indices = @test_logs (:warn, skipped2) match_mode = :any load_mic_h5(path)
         @test images == cat(b1, b3; dims = 3)
         @test indices == [1, 1, 2, 2, 2]          # ordinals among the readable blocks
-        info = @test_logs (:warn, r"skipping unreadable data block \"Data0002\"") match_mode = :any load_mic_h5_info(path)
+        info = @test_logs (:warn, skipped2) match_mode = :any load_mic_h5_info(path)
         @test info.n_blocks == 3 && info.frames_per_block == [2, 3]
         @test load_mic_h5_block(path, 3) == b3    # block 3, entry 2 of dataset_indices
         @test_throws ArgumentError load_mic_h5_block(path, 2)
@@ -653,7 +665,8 @@ end
         @test load_mic_h5_block(path, 1) == frame
         @test load_mic_h5_block(path, 1) isa Matrix{Float32}
         # ... and load_mic_h5_info cannot read a frame count from it, so it skips it with a warning
-        info = @test_logs (:warn, r"skipping unreadable data block \"Data0001\"") match_mode = :any load_mic_h5_info(path)
+        skipped1 = r"skipping unreadable data block \"Data0001\""
+        info = @test_logs (:warn, skipped1) match_mode = :any load_mic_h5_info(path)
         @test info.n_blocks == 2 && info.frames_per_block == [2] && info.n_frames == 2
     end
 end
@@ -691,5 +704,24 @@ end
         deep = joinpath(dir, "main_data_group.h5")
         HDF5.h5open(f -> (f["Main/data/x"] = 1.0), deep, "w")   # Main/data is a group: a SMART file
         @test detect_h5_format(deep) === :smart
+
+        # a soft link to nothing at the final name counts as the name being there (as in
+        # SMLMAnalysis), whether or not the other name is also present
+        softlink(f, group, name) = HDF5.API.h5l_create_soft(
+            "/nowhere/at/all", HDF5.create_group(f, group), name,
+            HDF5.API.H5P_DEFAULT, HDF5.API.H5P_DEFAULT,
+        )
+        dangling_smart = joinpath(dir, "dangling_smart.h5")
+        HDF5.h5open(f -> softlink(f, "Main", "data"), dangling_smart, "w")
+        @test detect_h5_format(dangling_smart) === :smart
+        both_names = joinpath(dir, "dangling_smart_mic.h5")
+        HDF5.h5open(both_names, "w") do f
+            softlink(f, "Main", "data")
+            HDF5.create_group(f, "Channel01/Zposition001")
+        end
+        @test detect_h5_format(both_names) === :smart
+        dangling_mic = joinpath(dir, "dangling_mic.h5")
+        HDF5.h5open(f -> softlink(f, "Channel01", "Zposition001"), dangling_mic, "w")
+        @test detect_h5_format(dangling_mic) === :mic
     end
 end
