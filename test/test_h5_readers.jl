@@ -582,10 +582,11 @@ end
     end
 end
 
-# Behavior of SMLMAnalysis's main branch (7f5f147) that is kept, pinned here: flat block
-# datasets, dataset_indices after a skipped block, a block stored as a 2-D dataset. The two
-# testsets after them pin behavior that is new in this move: negative limits, and
-# detect_h5_format on files where a name is a dataset.
+# The testsets below pin behavior of SMLMAnalysis's main branch (7f5f147) that is kept: flat
+# block datasets, dataset_indices after a skipped block, a block stored as a 2-D dataset, and
+# detect_h5_format on links to nothing at Main/data or Channel01/Zposition001. Two pin behavior
+# that is new in this move: the limits of load_mic_h5 (negative max_frames, max_blocks below
+# 1), and detect_h5_format on files where Main or Channel01 is a dataset.
 
 @testset "flat MIC datasets (no block group) load like block groups" begin
     mktempdir() do dir
@@ -646,7 +647,7 @@ end
         @test indices == [1, 1, 2, 2, 2]          # ordinals among the readable blocks
         info = @test_logs (:warn, skipped2) match_mode = :any load_mic_h5_info(path)
         @test info.n_blocks == 3 && info.frames_per_block == [2, 3]
-        @test load_mic_h5_block(path, 3) == b3    # block 3, entry 2 of dataset_indices
+        @test load_mic_h5_block(path, 3) == b3    # block 3: its frames have the value 2 above
         @test_throws ArgumentError load_mic_h5_block(path, 2)
     end
 end

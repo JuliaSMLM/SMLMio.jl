@@ -39,13 +39,18 @@ Added:
 - `detect_h5_format(path)` returns `:smart` for a file with `Main/data` and `:mic` for one with
   `Channel01/Zposition001`: SMLMAnalysis's internal format check, made public. A file in which
   `Main` or `Channel01` is a dataset, not a group, is judged by its other path, or is an
-  `ArgumentError` (the internal check threw a `MethodError`); a link to nothing at `Main/data`
-  or `Channel01/Zposition001` still counts as the name being there, as in the internal check.
+  `ArgumentError` (the internal check threw a `MethodError`), and so is a file in which `Main` or
+  `Channel01` itself is a link to nothing (the internal check threw an `HDF5.API.H5Error`); a
+  link to nothing at `Main/data` or `Channel01/Zposition001` still counts as the name being
+  there, as in the internal check.
 - Two fixes made in the move, each with a test that fails on SMLMAnalysis's code:
   `has_calibration` of `load_mic_h5_info` is true only when the `Calibration` group holds
   `CCDOffset`, `CCDVar` and `Gain` (an empty group reported true, and `build_camera_from_mic_h5`
-  then failed); and a data block that cannot be resolved, and a file that is neither a MIC nor a
-  SMART file, throw `ArgumentError` where they threw `ErrorException`.
+  then failed); and `load_mic_h5_block` on a block group that holds no dataset of its name, and
+  `detect_h5_format` on a file that is neither a MIC nor a SMART file, throw `ArgumentError`
+  where they threw `ErrorException` (`load_mic_h5` and `load_mic_h5_info` skip such a block with
+  a warning, as before; a block that is itself a link to nothing is an `HDF5.API.H5Error` in
+  `load_mic_h5_block`, as before).
 - HDF5 is a direct dependency, `HDF5 = "0.16.10, 0.17"`. The readers use `attrs` and read an
   attribute's value through it; HDF5.jl before 0.16.10 has no `attrs`, and its `attributes`
   returns the attribute, not its value, so the layout tags were not read there. MAT's lower
