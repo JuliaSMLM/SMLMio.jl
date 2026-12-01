@@ -37,18 +37,20 @@ Added:
   branch returns an empty stack for a negative `max_frames`). `smart_h5_to_array` with a negative
   `max_frames` still returns an empty stack, as in 0.2.0.
 - `detect_h5_format(path)` returns `:smart` for a file with `Main/data` and `:mic` for one with
-  `Channel01/Zposition001`: SMLMAnalysis's internal format check, made public. A file in which
-  `Main` or `Channel01` is a dataset, not a group, is judged by its other path, or is an
-  `ArgumentError` (the internal check threw a `MethodError`), and so is a file in which `Main` or
-  `Channel01` itself is a link to nothing (the internal check threw an `HDF5.API.H5Error`); a
-  link to nothing at `Main/data` or `Channel01/Zposition001` still counts as the name being
-  there, as in the internal check.
+  `Channel01/Zposition001`: SMLMAnalysis's internal format check, made public. The internal check
+  looks for `Main/data` first and stops when it finds it; when its lookup reached a dataset or a
+  link to nothing at `Main` or `Channel01` (`Main` itself, or `Channel01` in a file without
+  `Main/data`), it threw a `MethodError` or an `HDF5.API.H5Error`. Such a file is now judged by
+  its other path, or is an `ArgumentError`; a file with `Main/data` is `:smart` whatever
+  `Channel01` is, as before. A link to nothing at `Main/data` or `Channel01/Zposition001` still
+  counts as the name being there, as in the internal check.
 - Two fixes made in the move, each with a test that fails on SMLMAnalysis's code:
   `has_calibration` of `load_mic_h5_info` is true only when the `Calibration` group holds
   `CCDOffset`, `CCDVar` and `Gain` (an empty group reported true, and `build_camera_from_mic_h5`
-  then failed); and `load_mic_h5_block` on a block group that holds no dataset of its name, and
-  `detect_h5_format` on a file that is neither a MIC nor a SMART file, throw `ArgumentError`
-  where they threw `ErrorException` (`load_mic_h5` and `load_mic_h5_info` skip such a block with
+  then failed); and `load_mic_h5_block` on a block that resolves to no dataset (a block group
+  that holds no dataset of its name, or a block name that is neither a group nor a dataset), and
+  `detect_h5_format` on a file in which it finds neither path, throw `ArgumentError` where they
+  threw `ErrorException` (`load_mic_h5` and `load_mic_h5_info` skip such a block with
   a warning, as before; a block that is itself a link to nothing is an `HDF5.API.H5Error` in
   `load_mic_h5_block`, as before).
 - HDF5 is a direct dependency, `HDF5 = "0.16.10, 0.17"`. The readers use `attrs` and read an
