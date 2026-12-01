@@ -1,6 +1,7 @@
 # SMLMio
 
-SMLMio provides the lab's SMLM file formats, currently SMITE `.mat` I/O.
+SMLMio provides the lab's SMLM file formats: SMITE `.mat` I/O, and readers for the HDF5 raw camera
+files of the lab's microscopes (MIC) and of the smart microscope (SMART).
 It holds SMLMData 0.7.1's SMITE code with its bugs fixed (see CHANGELOG.md); shared data types
 live in SMLMCore. From SMLMData 0.7.2 (not yet released), SMLMData loads and re-exports both
 packages.

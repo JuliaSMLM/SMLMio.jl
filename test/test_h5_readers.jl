@@ -5,8 +5,8 @@ using SMLMCore: SCMOSCamera
 # ============================================================
 # MIC and SMART readers, on simulated files written here in a temporary folder. Image layout
 # (lab decision 0040): readers return [y, x] then frame, maps (ny, nx).
-# All tests use non-square arrays (ny = 5, nx = 7) with per-pixel content 100y + x, so a
-# swapped axis shows up in the shape and in the values.
+# The tests of layout use non-square arrays (ny = 5, nx = 7) with per-pixel content 100y + x,
+# so a swapped axis shows up in the shape and in the values.
 # ============================================================
 
 const _LAYOUT_NY, _LAYOUT_NX = 5, 7
@@ -26,9 +26,10 @@ end
 # blocks: vector of [y, x, frame] arrays; maps: (ny, nx) calibration maps or nothing.
 # stored_xy: store the data transposed (a legacy MATLAB file); maps_xy: same for the maps
 # (default: like the data). tag / map_tag: dimension_order of the data / of each map.
+# flat: each block is a dataset DataNNNN, not a group DataNNNN holding a dataset DataNNNN.
 function _write_mic(
         path, blocks; maps = nothing, stored_xy = false, maps_xy = stored_xy,
-        writer = nothing, tag = nothing, map_tag = nothing
+        writer = nothing, tag = nothing, map_tag = nothing, flat = false
     )
     H5 = HDF5
     st(a, xy) = xy ? (ndims(a) == 2 ? permutedims(a) : _layout_xy(a)) : a
@@ -36,9 +37,10 @@ function _write_mic(
         md = H5.create_group(f, "Metadata")
         H5.attrs(md)["Version"] = "SEQv2"
         writer === nothing || (H5.attrs(md)["Writer"] = writer)
+        flat && H5.create_group(f, "Channel01/Zposition001")
         for (i, b) in enumerate(blocks)
             dk = "Data" * lpad(i, 4, '0')
-            g = H5.create_group(f, "Channel01/Zposition001/$dk")
+            g = flat ? f["Channel01/Zposition001"] : H5.create_group(f, "Channel01/Zposition001/$dk")
             g[dk] = round.(UInt16, st(b, stored_xy))
             btag = tag isa AbstractVector ? tag[i] : tag
             btag === nothing || (H5.attrs(g[dk])["dimension_order"] = btag)
@@ -487,7 +489,8 @@ end
     end
 end
 
-# The two fixes made in the move from SMLMAnalysis 0.2.0; each of these fails on that code.
+# The two fixes made in the move, from SMLMAnalysis's main branch after 0.2.0 (where the
+# readers were last changed): each of these fails on that code.
 
 @testset "has_calibration is true only with CCDOffset, CCDVar and Gain" begin
     mktempdir() do dir
@@ -574,5 +577,119 @@ end
         @test load_smart_h5(ps) == load_smart_h5(smart)
         @test load_smart_h5_info(ps) == load_smart_h5_info(smart)
         @test smart_h5_to_array(ps)[1] == load_smart_h5(smart)
+    end
+end
+
+# Behavior kept from SMLMAnalysis's main branch (7f5f147), pinned here.
+
+@testset "flat MIC datasets (no block group) load like block groups" begin
+    mktempdir() do dir
+        b1, b2 = _layout_yx(3), _layout_yx(2) .+ 5000.0f0
+        for kw in ((stored_xy = true,), (tag = "y,x,frame",), (writer = "MicroscopeSeqSR 0.1.0-DEV",))
+            flat, grouped = joinpath(dir, "flat.h5"), joinpath(dir, "grouped.h5")
+            _write_mic(flat, [b1, b2]; flat = true, kw...)
+            _write_mic(grouped, [b1, b2]; kw...)
+            @test load_mic_h5(flat)[1] == cat(b1, b2; dims = 3)
+            @test load_mic_h5(flat) == load_mic_h5(grouped)
+            @test load_mic_h5_block(flat, 2) == b2
+            @test load_mic_h5_info(flat).frames_per_block == [3, 2]
+            @test (load_mic_h5_info(flat).height, load_mic_h5_info(flat).width) == (5, 7)
+        end
+    end
+end
+
+@testset "a negative max_frames or max_blocks is an ArgumentError" begin
+    mktempdir() do dir
+        path = joinpath(dir, "limits.h5")
+        _write_mic(path, [_layout_yx(3), _layout_yx(2)]; tag = "y,x,frame")
+        for kw in ((max_frames = -1,), (max_blocks = -1,), (max_frames = -5, frame_range = 1:2))
+            err = try
+                load_mic_h5(path; kw...)
+            catch e
+                e
+            end
+            @test err isa ArgumentError
+            @test occursin(string(first(keys(kw))), sprint(showerror, err))
+        end
+        @test size(load_mic_h5(path; max_frames = 0)[1]) == (5, 7, 0)
+        @test size(load_mic_h5(path; max_frames = 4)[1], 3) == 4
+        @test size(load_mic_h5(path; max_blocks = 1)[1], 3) == 3
+    end
+end
+
+@testset "dataset_indices number the readable blocks, load_mic_h5_block the stored ones" begin
+    mktempdir() do dir
+        path = joinpath(dir, "skipped.h5")
+        b1, b3 = _layout_yx(2), _layout_yx(3) .+ 5000.0f0
+        HDF5.h5open(path, "w") do f
+            g = HDF5.create_group(f, "Channel01/Zposition001")
+            for (dk, b) in (("Data0001", b1), ("Data0003", b3))
+                g[dk] = round.(UInt16, b)
+                HDF5.attrs(g[dk])["dimension_order"] = "y,x,frame"
+            end
+            HDF5.create_group(g, "Data0002")      # a group without its dataset
+        end
+        images, indices = @test_logs (:warn, r"skipping unreadable data block \"Data0002\"") match_mode = :any load_mic_h5(path)
+        @test images == cat(b1, b3; dims = 3)
+        @test indices == [1, 1, 2, 2, 2]          # ordinals among the readable blocks
+        info = @test_logs (:warn, r"skipping unreadable data block \"Data0002\"") match_mode = :any load_mic_h5_info(path)
+        @test info.n_blocks == 3 && info.frames_per_block == [2, 3]
+        @test load_mic_h5_block(path, 3) == b3    # block 3, entry 2 of dataset_indices
+        @test_throws ArgumentError load_mic_h5_block(path, 2)
+    end
+end
+
+@testset "a MIC block stored as a 2-D dataset: three results" begin
+    mktempdir() do dir
+        path = joinpath(dir, "twod.h5")
+        frame = _layout_yx(1)[:, :, 1]
+        following = _layout_yx(2) .+ 5000.0f0
+        _write_mic(path, [frame, following]; tag = ["y,x", "y,x,frame"])
+        # load_mic_h5 reads it as one frame ...
+        images, indices = load_mic_h5(path)
+        @test images == cat(reshape(frame, 5, 7, 1), following; dims = 3)
+        @test indices == [1, 2, 2]
+        # ... load_mic_h5_block returns the matrix ...
+        @test load_mic_h5_block(path, 1) == frame
+        @test load_mic_h5_block(path, 1) isa Matrix{Float32}
+        # ... and load_mic_h5_info cannot read a frame count from it, so it skips it with a warning
+        info = @test_logs (:warn, r"skipping unreadable data block \"Data0001\"") match_mode = :any load_mic_h5_info(path)
+        @test info.n_blocks == 2 && info.frames_per_block == [2] && info.n_frames == 2
+    end
+end
+
+@testset "detect_h5_format on files where a name is a dataset, not a group" begin
+    mktempdir() do dir
+        # a scalar dataset named Main: not a SMART file; MIC when the MIC data are there
+        path = joinpath(dir, "main_scalar.h5")
+        HDF5.h5open(path, "w") do f
+            f["Main"] = 1.0
+        end
+        err = try
+            detect_h5_format(path)
+        catch e
+            e
+        end
+        @test err isa ArgumentError
+        @test occursin(path, sprint(showerror, err))
+
+        both = joinpath(dir, "main_scalar_mic.h5")
+        _write_mic(both, [_layout_yx()]; tag = "y,x,frame")
+        HDF5.h5open(f -> (f["Main"] = 1.0), both, "r+")
+        @test detect_h5_format(both) === :mic
+
+        # the same for Channel01 and for Main/data
+        chan = joinpath(dir, "chan_scalar.h5")
+        HDF5.h5open(chan, "w") do f
+            f["Channel01"] = 1.0
+        end
+        @test_throws ArgumentError detect_h5_format(chan)
+        smart = joinpath(dir, "smart_chan_scalar.h5")
+        _write_smart(smart, _layout_yx(); tag = "y,x,frame")
+        HDF5.h5open(f -> (f["Channel01"] = 1.0), smart, "r+")
+        @test detect_h5_format(smart) === :smart
+        deep = joinpath(dir, "main_data_group.h5")
+        HDF5.h5open(f -> (f["Main/data/x"] = 1.0), deep, "w")   # Main/data is a group: a SMART file
+        @test detect_h5_format(deep) === :smart
     end
 end

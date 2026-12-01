@@ -5,13 +5,27 @@
 # [y, x] then frame and camera maps as (ny, nx). A dataset's stored layout is its
 # `dimension_order` attribute; a dataset without one takes the layout rule of its file format.
 
-# Whether a (possibly nested) path exists in an HDF5 file. HDF5.haskey only checks direct
-# children, so probe by indexing; a missing path throws (-> false) but a real interrupt must
-# still propagate.
-_h5_exists(f, path) = try
-    f[path]; true
-catch e
-    e isa InterruptException && rethrow(); false
+# Whether a (possibly nested) path exists in an HDF5 file, walked group by group: a name that
+# is missing, or that is a dataset where a group is needed (a dataset named `Main`, say), makes
+# the path absent, never an error. Anything that cannot be opened along the way also counts as
+# absent, but a real interrupt must still propagate.
+function _h5_exists(f, path)
+    obj = f
+    try
+        for part in String.(split(path, '/'; keepempty = false))   # HDF5.jl 0.16 wants a String
+            obj isa Union{HDF5.File, Group} || return false
+            haskey(obj, part) || return false
+            child = obj[part]
+            obj === f || close(obj)
+            obj = child
+        end
+        return true
+    catch e
+        e isa InterruptException && rethrow()
+        return false
+    finally
+        obj === f || close(obj)
+    end
 end
 
 # Stored layout of an image dataset from its `dimension_order` attribute, exact spellings
@@ -37,7 +51,9 @@ Tell which raw camera format an HDF5 file holds, from its structure alone: `:sma
 SMART microscope file (it has `Main/data`, read by [`load_smart_h5`](@ref)) and `:mic` for a
 MIC file (it has `Channel01/Zposition001`, read by [`load_mic_h5`](@ref)). A file with both is
 `:smart`. Throws an `ArgumentError` naming the file when it has neither, as a SMART
-cell-finding snapshot or an SMLD file does. See [MIC and SMART files](@ref).
+cell-finding snapshot or an SMLD file does. The structure is looked up group by group, so a
+file where `Main` or `Channel01` is a dataset, not a group, is an `ArgumentError` too (or `:mic`
+or `:smart` by its other path). See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 # Example
 ```julia
@@ -50,9 +66,9 @@ images = format === :mic ? load_mic_h5("path/to/data.h5"; max_blocks = 1)[1] :
 """
 function detect_h5_format(path::AbstractString)
     return h5open(path, "r") do f
-        if haskey(f, "Main/data")
+        if _h5_exists(f, "Main/data")
             return :smart
-        elseif haskey(f, "Channel01/Zposition001")
+        elseif _h5_exists(f, "Channel01/Zposition001")
             return :mic
         else
             throw(

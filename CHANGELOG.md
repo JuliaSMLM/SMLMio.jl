@@ -4,8 +4,9 @@
 
 Added:
 
-- Readers for raw camera files in HDF5, moved from SMLMAnalysis 0.2.0 with the same names,
-  arguments and return values (a path may now be any string type): for MIC files (the lab's
+- Readers for raw camera files in HDF5, moved from SMLMAnalysis's main branch after its 0.2.0
+  release (where its readers were last changed) with the same names, arguments and return values
+  (a path may now be any string type): for MIC files (the lab's
   microscopes, written by the legacy MATLAB software or by the SeqSR PC's Julia package)
   `load_mic_h5`, `load_mic_h5_block`, `load_mic_h5_info`, `load_mic_h5_calibration`,
   `load_mic_h5_calibration_for_scmos` and `build_camera_from_mic_h5` (which returns SMLMCore's
@@ -16,12 +17,28 @@ Added:
   [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/dev/guide/h5/) documents the
   layouts, the blocks, the calibration units and the limits: an untagged dataset is taken as
   `[x, y]` by absence (unless a MIC file's writer is the SeqSR PC's), only
-  `Channel01/Zposition001` of a MIC file is read, an unreadable block is skipped with a warning
-  by `load_mic_h5` and `load_mic_h5_info` and is an error in `load_mic_h5_block`, and the pixel
-  size is never read from a file.
+  `Channel01/Zposition001` of a MIC file is read, a block that cannot be resolved to a dataset or
+  whose dimensions cannot be read is skipped with a warning by `load_mic_h5` and
+  `load_mic_h5_info` and is an error in `load_mic_h5_block` (a failure while reading pixels is an
+  error everywhere), `dataset_indices` of `load_mic_h5` number the readable blocks, which after a
+  skipped block differ from the block numbers of `load_mic_h5_block` and `n_blocks`, and the
+  pixel size is never read from a file.
+- Differences from the registered SMLMAnalysis 0.2.0, the first two already in SMLMAnalysis's
+  main branch: `load_mic_h5` takes `frame_range` (a `UnitRange`, counting frames over the whole
+  acquisition, selecting within the `max_frames` and `max_blocks` limits) and reads only the part
+  of each block it needs, and a block with no frames no longer ends the read early (0.2.0 left
+  the frames after it uninitialized); `load_mic_h5_calibration`,
+  `load_mic_h5_calibration_for_scmos` and `build_camera_from_mic_h5` on a file without the
+  `Calibration` maps throw an `ArgumentError` naming the missing entries where 0.2.0 threw a
+  `KeyError`; a `max_frames` or `max_blocks` below 0 is an `ArgumentError` naming the keyword
+  (0.2.0: an `ArgumentError` about array dimensions for `max_frames`, a `BoundsError` for
+  `max_blocks`; `max_blocks = 0` is still a `BoundsError`; SMLMAnalysis's main branch returns an
+  empty stack for a negative `max_frames`).
 - `detect_h5_format(path)` returns `:smart` for a file with `Main/data` and `:mic` for one with
-  `Channel01/Zposition001`: SMLMAnalysis's internal format check, made public.
-- Two fixes made in the move, each with a test that fails on SMLMAnalysis 0.2.0's code:
+  `Channel01/Zposition001`: SMLMAnalysis's internal format check, made public. A file in which
+  `Main` or `Channel01` is a dataset, not a group, is judged by its other path, or is an
+  `ArgumentError` (the internal check threw a `MethodError`).
+- Two fixes made in the move, each with a test that fails on SMLMAnalysis's code:
   `has_calibration` of `load_mic_h5_info` is true only when the `Calibration` group holds
   `CCDOffset`, `CCDVar` and `Gain` (an empty group reported true, and `build_camera_from_mic_h5`
   then failed); and a data block that cannot be resolved, and a file that is neither a MIC nor a
@@ -31,8 +48,9 @@ Added:
   returns the attribute, not its value, so the layout tags were not read there. MAT's lower
   bound is raised from 0.10 to 0.10.3, the first MAT that works with HDF5.jl 0.16: MAT 0.10.0
   and 0.10.1 do not allow it, and 0.10.2 allows it but uses names HDF5.jl 0.16 deprecated, which
-  SMLMio's tests report as warnings. An environment held at MAT 0.10.0 to 0.10.2 or HDF5.jl
-  before 0.16.10 can no longer add SMLMio.
+  make two of SMLMio's log tests fail. An environment held at MAT 0.10.0 to 0.10.2 or HDF5.jl
+  before 0.16.10 can no longer add SMLMio. (MAT 0.10.3 prints "could not import HDF5.exists into
+  MAT" once when it is precompiled with HDF5.jl 0.16; it is harmless.)
 
 Changed:
 

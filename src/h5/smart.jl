@@ -17,7 +17,7 @@
     load_smart_h5_info(filepath)
 
 Load metadata about a SMART microscope HDF5 file without reading the full dataset. See
-[MIC and SMART files](@ref).
+[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 Returns a NamedTuple with:
 - filepath: Full path to the file
@@ -61,7 +61,7 @@ converted; any other value throws `ArgumentError`). A file without the attribute
 `[x, y]` (written before 2026-01-29) and is converted once here: the rule works by absence,
 so a file without the attribute is always taken as `[x, y]`. See lab decision 0040,
 [SMLMDocs `pixels.md`](https://JuliaSMLM.github.io/SMLMDocs.jl/dev/pixels/) and
-[MIC and SMART files](@ref).
+[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 # Arguments
 - `filepath`: Path to the HDF5 file
@@ -102,7 +102,7 @@ Load SMART microscope data as an `[y, x]` array for SMLM processing.
 
 Same layout rule as [`load_smart_h5`](@ref): `[y, x]` tags load unchanged, `[x, y]` tags
 and untagged legacy files are converted once. Nothing is permuted twice. See
-[MIC and SMART files](@ref).
+[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 # Arguments
 - `filepath`: Path to the HDF5 file
