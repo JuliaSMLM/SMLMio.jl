@@ -3,9 +3,10 @@
 
 File reading and writing for single-molecule localization microscopy (SMLM) data.
 
-The emitters and cameras it reads and writes are SMLMCore's. The loaders return SMLMio's
+The emitters and cameras it reads and writes are SMLMCore's. The SMITE loaders return SMLMio's
 [`SmiteSMLD`](@ref), an SMLMCore `AbstractSMLD`, and [`save_smite`](@ref) writes any SMLD of fit
-emitters. Positions are in µm, as in SMLMCore.
+emitters. The MIC and SMART readers return image arrays (with the block of each frame, a file's
+info or a camera, as named below), not SMLDs. Positions are in µm, as in SMLMCore.
 
 # Formats
 - SMITE, the lab's MATLAB package: [`SmiteSMD`](@ref) names a `.mat` file, [`load_smite_2d`](@ref)

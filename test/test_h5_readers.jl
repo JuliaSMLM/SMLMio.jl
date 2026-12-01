@@ -726,3 +726,97 @@ end
         @test detect_h5_format(dangling_mic) === :mic
     end
 end
+
+# Review round 1 of release 0.1.1: each of these fails on the release commit da6861f.
+
+@testset "calibration maps must be 2-D, with or without a data block" begin
+    mktempdir() do dir
+        maps3 = (
+            offset = fill(1.0f0, 5, 7, 2), variance = fill(1.0f0, 5, 7, 2),
+            gain = fill(1.0f0, 5, 7, 2),
+        )
+        # a calibration-only file (no data block): three same-shaped rank-3 arrays passed
+        nodata = joinpath(dir, "nodata3d.h5")
+        _write_mic(nodata, Matrix{Float32}[]; maps = maps3)
+        # a file with data: the maps do not match the data's (ny, nx)
+        withdata = joinpath(dir, "data3d.h5")
+        _write_mic(withdata, [_layout_yx()]; maps = maps3, tag = "y,x,frame")
+        for path in (nodata, withdata)
+            for call in (
+                    () -> load_mic_h5_calibration(path),
+                    () -> load_mic_h5_calibration_for_scmos(path),
+                    () -> build_camera_from_mic_h5(path; pixel_size = 0.1),
+                )
+                err = try
+                    call()
+                catch e
+                    e
+                end
+                @test err isa ArgumentError
+                @test occursin("Calibration/CCDOffset", err.msg) && occursin("2-D", err.msg)
+            end
+        end
+        # a legacy [x, y] calibration-only file with rank-3 maps too
+        legacy = joinpath(dir, "nodata3d_xy.h5")
+        _write_mic(legacy, Matrix{Float32}[]; maps = maps3, maps_xy = true)
+        @test_throws ArgumentError load_mic_h5_calibration(legacy)
+        # a rank-1 map
+        vec1 = (offset = fill(1.0f0, 5), variance = fill(1.0f0, 5), gain = fill(1.0f0, 5))
+        v = joinpath(dir, "nodata1d.h5")
+        _write_mic(v, Matrix{Float32}[]; maps = vec1)
+        @test_throws ArgumentError load_mic_h5_calibration(v)
+        # 2-D maps without data still load (here by the SeqSR PC writer's [y, x] rule)
+        ok = joinpath(dir, "nodata2d.h5")
+        _write_mic(
+            ok, Matrix{Float32}[]; maps = _layout_maps(), writer = "MicroscopeSeqSR 0.1.0-DEV"
+        )
+        @test load_mic_h5_calibration(ok).offset == _layout_maps().offset
+    end
+end
+
+@testset "has_calibration needs datasets, not groups" begin
+    mktempdir() do dir
+        for entry in ("CCDOffset", "CCDVar", "Gain")
+            path = joinpath(dir, "group_$entry.h5")
+            _write_mic(path, [_layout_yx()]; maps = _layout_maps(), tag = "y,x,frame")
+            HDF5.h5open(path, "r+") do f
+                HDF5.delete_object(f, "Calibration/$entry")
+                HDF5.create_group(f, "Calibration/$entry")
+            end
+            @test !load_mic_h5_info(path).has_calibration
+            @test_throws ArgumentError build_camera_from_mic_h5(path; pixel_size = 0.1)
+            @test_throws ArgumentError load_mic_h5_calibration(path)
+        end
+    end
+end
+
+@testset "load_mic_h5 with no readable selected block is an ArgumentError" begin
+    mktempdir() do dir
+        # Data0001 is a group without its dataset; Data0002 is fine but max_blocks = 1 leaves it out
+        path = joinpath(dir, "first_unreadable.h5")
+        HDF5.h5open(path, "w") do f
+            g = HDF5.create_group(f, "Channel01/Zposition001")
+            HDF5.create_group(g, "Data0001")
+            g["Data0002"] = rand(UInt16, 4, 4, 3)
+        end
+        skipped = r"skipping unreadable data block \"Data0001\""
+        err = @test_logs (:warn, skipped) match_mode = :any try
+            load_mic_h5(path; max_blocks = 1)
+        catch e
+            e
+        end
+        @test err isa ArgumentError && occursin("no selected data block", err.msg)
+        # without max_blocks the readable block loads
+        images, _ = @test_logs (:warn, skipped) match_mode = :any load_mic_h5(path)
+        @test size(images) == (4, 4, 3)
+        # no data block at all
+        empty = joinpath(dir, "no_blocks.h5")
+        HDF5.h5open(f -> HDF5.create_group(f, "Channel01/Zposition001"), empty, "w")
+        err = try
+            load_mic_h5(empty)
+        catch e
+            e
+        end
+        @test err isa ArgumentError && occursin("no selected data block", err.msg)
+    end
+end

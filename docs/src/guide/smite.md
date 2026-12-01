@@ -72,11 +72,15 @@ What the loaders do with fields SMITE leaves empty or writes in another shape:
   stored, so a count above 2^53 is not rounded. A complex value with a non-zero imaginary part,
   text, several values or a value below the bound is an error naming the field (a complex value
   whose imaginary part is zero is its real part).
-- **Optional fields.** `Photons_SE` and `Bg_SE` load as `NaN`, `DatasetNum` as 1 and `ConnectID`
-  as 0 when the file leaves them empty (SMITE leaves `ConnectID` empty before frame connection)
-  or holds them with one value per dataset (some older SMITE versions). Their raw values stay in
-  the metadata, `metadata["smite_defaulted_fields"]` lists them, and a non-empty field of the
-  wrong length warns.
+- **Optional fields.** The loader decides by the number of values. `Photons_SE`, `Bg_SE`,
+  `DatasetNum` and `ConnectID` with one value per localization are used as given, even when that
+  number also equals the number of datasets (two localizations in a file of two datasets, say,
+  cannot be told from one value per dataset). When the file leaves one empty (SMITE leaves
+  `ConnectID` empty before frame connection) or holds it with any other number of values (one per
+  dataset in some older SMITE versions, in a file with other numbers of localizations and
+  datasets), `Photons_SE` and `Bg_SE` load as `NaN`, `DatasetNum` as 1 and `ConnectID` as 0. The
+  raw values of such a field stay in the metadata, `metadata["smite_defaulted_fields"]` lists
+  it, and a non-empty field of the wrong length warns.
 - **Required fields.** `X`, `Y`, `Photons`, `Bg`, `X_SE`, `Y_SE` and `FrameNum` (and `Z`, `Z_SE`
   in 3D) must hold one value per localization; otherwise the loader throws and names the field.
   `FrameNum`, `DatasetNum` and `ConnectID` must hold whole numbers in `Int`'s range, or the
@@ -98,9 +102,13 @@ What the loaders do with fields SMITE leaves empty or writes in another shape:
   columns.
 - **Cells of numbers.** A per-localization field stored as a MATLAB cell of numbers (single
   and double values together, say) loads like a numeric column, each value checked and
-  converted as stored (an integer in a cell is not rounded through single precision). A
-  per-localization field that holds anything else (text, an empty cell element) is an error
-  naming it, for the optional fields too; an empty one is a field left empty.
+  converted as stored (an integer in a cell is not rounded through single precision). This
+  applies to the emitter columns, the fields the loader reads into the emitters (`X`, `Y`,
+  `Photons`, `Bg`, `X_SE`, `Y_SE`, `FrameNum`, the optional fields, and `Z`, `Z_SE` in 3D): one
+  that holds anything else (text, an empty cell element) is an error naming it, for the
+  optional fields too; an empty one is a field left empty. Other per-localization fields
+  are not checked or converted: SMITE's `IndSMD`, a cell of vectors of row numbers, stays a
+  cell in the metadata.
 - **Complex values.** Localizations with a non-zero imaginary part in any position, photon or
   background field are dropped with a warning.
 - **Number types.** Positions, photons, background and their uncertainties load as `Float64`,
@@ -120,7 +128,7 @@ save_smite(smld, "output/directory", "processed_Results.mat")
 (plus `z` and `σ_z` for 3D), and whose camera has `pixel_edges_x` and `pixel_edges_y`. It can be
 a [`SmiteSMLD`](@ref), a `BasicSMLD`, or your own type with `emitters`, `camera`, `n_frames`,
 `n_datasets` and `metadata`. `Emitter2D` and `Emitter3D` cannot be saved. The folder must exist.
-A missing folder, a folder (or anything but a file) of the file's name, a symlink to nothing, a
+These are each an `ArgumentError` naming what is wrong, and nothing is written: a missing folder, a folder (or anything but a file) of the file's name, a symlink to nothing, a
 name that is no file, an existing file you may not write, a folder in which no new file can be
 created (the save writes its new file there first), a camera whose pixels are not uniform and square (its edges,
 relative to its first, are not within a thousandth of a pixel of those the loaders rebuild from
@@ -130,8 +138,14 @@ the loaders could not build back (no pixels along an axis, a first pixel of zero
 width, a pixel size that is not finite as written, or `Float32` edges that round onto each
 other), a value of a type `save_smite` does not save (below), and
 metadata keys that are not MATLAB names (an ASCII letter, then up to 62 letters, digits or
-underscores; Dict values and arrays of Dicts need such string keys) are each an
-`ArgumentError` naming what is wrong, and nothing is written.
+underscores; Dict values and arrays of Dicts need such string keys).
+
+Only these checks give an `ArgumentError`. An SMLD that lacks what `save_smite` reads fails
+with another error, still before anything is written: an emitter type without the fitted
+fields (an `Emitter2D` has no `bg`) with the error for the missing property, and a custom
+`AbstractSMLD` whose metadata has a key that is not a string (a `Symbol`) with a `MethodError`
+from the metadata copy, before the key check. A failure inside MAT or the file system is
+that library's error (below).
 
 The file holds an `SMD` variable in SMITE's layout (MATLAB v7.3), which the loaders read. It
 holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file.
@@ -147,7 +161,7 @@ each write a whole file, and the name ends with the one renamed last.
 
 A rename that fails, or is interrupted, keeps the new file, complete, and names it (in the error,
 or in a warning for an interruption), so that you can rename it into place. On the lab's network
-share (CIFS), as kitt mounts it, the share refuses to replace a file another program has open
+share (CIFS), as the lab's Linux computers mount it, the share refuses to replace a file another program has open
 (two saves to the same file at once can also refuse each other there), and then deletes the old
 file, at once or when that program closes it: the name can then hold neither file, and the kept
 new file holds the data. Windows also refuses to replace a file another program has open. If a
@@ -240,14 +254,23 @@ replaced). It contains:
   values: then a load would take it for one value per localization, and it is dropped with a
   warning. To save such a field by row, list it there with one value per file row. This applies
   to data loaded from SMITE; metadata on other data is written as given.
-- an optional field the file left empty, which nobody has set since loading, back empty (an
-  empty `ConnectID` stays empty). A `Photons_SE` or `Bg_SE` the file held with one value per
-  dataset is saved as the `NaN` it loaded as; its per-dataset values are not saved. A
-  `DatasetNum` or `ConnectID` the file held with one value per dataset is saved as the 1s or 0s
-  it loaded as.
+- `Photons_SE`, `Bg_SE`, `DatasetNum` and `ConnectID` from the emitters' current values
+  (`σ_photons`, `σ_bg`, `dataset`, `track_id`), so an edit since loading is saved, and a field
+  that loaded as its default (above) is saved as the default column unless it is written back
+  empty: a field the file left empty, listed in `metadata["smite_defaulted_fields"]` with its
+  raw value empty in the metadata, whose emitters still all hold the default (`NaN`, 1 or 0), is
+  saved empty (an empty `ConnectID` stays empty). A field the file held with one value per
+  dataset is saved as the default column it loaded as, or as the emitters' edited values; its
+  per-dataset values are not saved.
 
 Loading the saved file gives back the emitters' positions, uncertainties, photons, background,
-frames, datasets and track ids, and `n_frames` and `n_datasets`. It does not give back:
+frames, datasets and track ids, and `n_frames` and `n_datasets`. Frames, datasets and track ids,
+and the counts, come back exactly. The other values come back up to the precision the file
+stores: single when every value of the column is `Float32` (and a `Float32` camera's pixel
+size), otherwise double. Positions go through SMITE's pixels, `X = (x - x_edge) / pixel_size +
+0.5`, so a position closer to a pixel's center than the stored precision resolves comes back as
+that center: with 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is stored as
+`X = 0.5f0` and loads as 0. It does not give back:
 
 - `σ_xy`, and in 3D `σ_xz` and `σ_yz`: SMITE has no covariance fields; they load as 0.
 - `id`: it loads as the row in the new file.
