@@ -4,6 +4,7 @@ authors = ["Keith Lidke <klidke@unm.edu>"]
 version = "0.1.1-DEV"
 
 [deps]
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 MAT = "23992714-dd62-5051-b70f-ba57cb901cac"
 SMLMCore = "240e48d6-ab50-4b9c-b28c-b5763f96a46b"
 
@@ -14,7 +15,8 @@ SMLMData = "5488f106-40b8-4660-84c5-84a168990d1b"
 Aqua = "0.8"
 Documenter = "1"
 ExplicitImports = "1"
-MAT = "0.10, 0.11, 0.12, 0.13"
+HDF5 = "0.16.10, 0.17"
+MAT = "0.10.3, 0.11, 0.12, 0.13"
 Pkg = "1"
 SMLMCore = "0.1"
 # Guard against two copies of each type beside pre-split SMLMData 0.7.0 or 0.7.1.
@@ -27,9 +29,10 @@ julia = "1.10"
 Aqua = "4c88cf16-eb10-579e-8560-4a9242c79595"
 Documenter = "e30172f5-a6a5-5a46-863b-614d45cd2de4"
 ExplicitImports = "7d51a73a-1435-4ff3-83d9-f097790105c7"
+HDF5 = "f67ccb44-e63f-5c2f-98bd-6dc0ccc4ba2f"
 Pkg = "44cfe95a-1eb2-52ea-b672-e2afdf69b78f"
 TOML = "fa267f1f-6049-4f14-aa54-33bafae1ed76"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Aqua", "Documenter", "ExplicitImports", "Pkg", "TOML", "Test"]
+test = ["Aqua", "Documenter", "ExplicitImports", "HDF5", "Pkg", "TOML", "Test"]
