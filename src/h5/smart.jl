@@ -1,7 +1,8 @@
 # SMART microscope HDF5 loader. The format page is docs/src/guide/h5.md.
 #
 # The SMART microscope stores data in HDF5 files with structure:
-# - /Main/data: 3D array of UInt16 camera data, stored `(ny, nx, frames)` for a `[y, x]`
+# - /Main/data: 3D array of camera data (UInt16 in the smart microscope's files; the readers
+#   return whatever element type the dataset stores), stored `(ny, nx, frames)` for a `[y, x]`
 #   `dimension_order` tag, `(nx, ny, frames)` for an `[x, y]` tag or no tag (legacy)
 # - /Main/camera: Empty group (metadata elsewhere)
 # - /Main/laser_XXX: Laser control data
@@ -20,16 +21,16 @@ Load metadata about a SMART microscope HDF5 file without reading the full datase
 [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
 Returns a NamedTuple with:
-- filepath: Full path to the file
+- filepath: the path as given to this function (a relative path stays relative)
 - width, height, nframes: Image dimensions (`height` = rows = y, `width` = columns = x,
   whichever layout the file stores; see [`load_smart_h5`](@ref))
-- dtype: Data type of the images
+- dtype: Element type of the stored images (`UInt16` in the smart microscope's files)
 - file_size_gb: Approximate file size in GB
 
 # Example
 ```julia
 info = load_smart_h5_info("path/to/smart_data.h5")
-println("File contains ", info.nframes, " frames of size ", info.width, "x", info.height)
+println("File contains ", info.nframes, " frames of ", info.height, " x ", info.width, " pixels")
 ```
 """
 function load_smart_h5_info(filepath::AbstractString)
@@ -59,7 +60,9 @@ The stored layout is read from the dataset's `dimension_order` attribute (`"y,x,
 `"y,x"`, `"y,x,z"`, `"HWN"`, `"HW"` load as stored; `"x,y,frame"`, `"x,y"`, `"x,y,z"` are
 converted; any other value throws `ArgumentError`). A file without the attribute is legacy
 `[x, y]` (written before 2026-01-29) and is converted once here: the rule works by absence,
-so a file without the attribute is always taken as `[x, y]`. See lab decision 0040,
+so a file without the attribute is always taken as `[x, y]`. A file without `Main/data`
+(a MIC file, say) is an error from HDF5.jl, as is a `frame_range` past the last frame: see
+[`detect_h5_format`](@ref). See lab decision 0040,
 [SMLMDocs `pixels.md`](https://JuliaSMLM.github.io/SMLMDocs.jl/dev/pixels/) and
 [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
 
@@ -70,8 +73,9 @@ so a file without the attribute is always taken as `[x, y]`. See lab decision 00
   all frames.
 
 # Returns
-- `data::Array{UInt16, 3}`: Image data `(ny, nx, frames)` for a range or `nothing`;
-  `Matrix{UInt16}` `(ny, nx)` for a single frame index.
+- `data::Array{T, 3}`: Image data `(ny, nx, frames)` for a range or `nothing`;
+  `Matrix{T}` `(ny, nx)` for a single frame index. `T` is the dataset's stored element type,
+  `UInt16` in the smart microscope's files.
 
 # Example
 ```julia
@@ -110,13 +114,14 @@ and untagged legacy files are converted once. Nothing is permuted twice. See
 - `verbose`: print the time the HDF5 read took (default `false`)
 
 # Returns
-- `data::Array{UInt16, 3}`: Image data `(ny, nx, frames)`
-- `info::NamedTuple`: File metadata
+- `data::Array{T, 3}`: Image data `(ny, nx, frames)`, `T` the dataset's stored element type
+  (`UInt16` in the smart microscope's files)
+- `info::NamedTuple`: File metadata, as [`load_smart_h5_info`](@ref) returns it
 
 # Example
 ```julia
 data, info = smart_h5_to_array("data/experiment.h5", max_frames=1000)
-println("Loaded ", size(data, 3), " frames of size ", size(data, 1), "x", size(data, 2))
+println("Loaded ", size(data, 3), " frames of ", size(data, 1), " x ", size(data, 2), " pixels")
 ```
 """
 function smart_h5_to_array(filepath::AbstractString; max_frames = nothing, verbose = false)

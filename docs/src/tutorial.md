@@ -2,8 +2,8 @@
 
 This tutorial builds a small dataset, saves it as a SMITE file, loads it back, filters it and
 saves the result. It uses constructed emitters and a temporary folder, so it needs no data.
-Positions are in µm; the file holds them in SMITE's pixels, and the loader and saver convert
-([SMITE files](@ref)).
+Positions are in µm; the file holds `X`, `Y`, `X_SE` and `Y_SE` in SMITE's pixels, and the loader
+and saver convert ([SMITE files](@ref)).
 
 ## Build a dataset
 
@@ -34,7 +34,8 @@ save_smite(smld, dir, "localizations.mat")
 loaded = load_smite_2d(SmiteSMD(dir, "localizations.mat"))
 ```
 
-The loaders return a [`SmiteSMLD`](@ref). Its emitters carry the saved values, in µm:
+The loaders return a [`SmiteSMLD`](@ref). Its emitters carry the saved values, here
+`(x, y, photons)` in (µm, µm, photons):
 
 ```@example tutorial
 [(e.x, e.y, e.photons) for e in loaded.emitters]

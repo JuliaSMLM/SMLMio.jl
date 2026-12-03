@@ -983,3 +983,32 @@ end
         end
     end
 end
+
+# The 2^53 limit of the checks is a 64-bit constant: `2^53` in native Int wraps to 0 on 32-bit Julia
+@testset "the exact-integer limit is a 64-bit constant the checks use" begin
+    lim = SMLMio._EXACT_INT_LIMIT
+    @test lim isa Int64 && lim == 9007199254740992
+    @test SMLMio._lab_whole(lim) && SMLMio._lab_whole(-lim)
+    @test !SMLMio._lab_whole(lim + 1) && !SMLMio._lab_whole(-lim - 1)
+    # integers of any width are compared against it, not wrapped
+    @test SMLMio._lab_whole(UInt64(lim)) && !SMLMio._lab_whole(UInt64(lim) + 1)
+    @test SMLMio._lab_whole(Int128(lim)) && !SMLMio._lab_whole(Int128(lim) + 1)
+    @test !SMLMio._lab_whole(typemax(UInt64)) && !SMLMio._lab_whole(typemin(Int64))
+    # the default lower bound is -lim; a given one raises it, never lowers it
+    @test SMLMio._lab_whole(-lim) && !SMLMio._lab_whole(-lim, 0) && SMLMio._lab_whole(0, 0)
+    @test SMLMio._lab_whole(lim, lim) && !SMLMio._lab_whole(lim - 1, lim)
+    # the saver's error text states the same limit
+    cam = IdealCamera(1:8, 1:8, 0.1)
+    mktempdir() do dir
+        # n_frames stays an Int64: converting 2^53 + 1 to a native Int would throw on 32-bit Julia
+        # before the saver is reached
+        smld = AnyCountSMLD([_anyloc()], cam, lim + 1, 1, Dict{String,Any}())
+        err = try
+            save_smite(smld, dir, "big.mat")
+        catch ex
+            ex
+        end
+        @test err isa ArgumentError && occursin("of at most 2^53 in size", err.msg)
+        @test !isfile(joinpath(dir, "big.mat"))
+    end
+end

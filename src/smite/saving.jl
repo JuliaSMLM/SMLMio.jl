@@ -18,7 +18,7 @@ Which fields are written, which are dropped and what a load gives back are on th
   `Float32` or `Float64` (metadata `Z` and `Z_SE` written as coordinates may also be complex
   ones); `frame`, `dataset` and `track_id` integers, and `n_frames` and `n_datasets` integers of
   at least 0, each of at most 2^53 in size; camera edges `Float32` or `Float64` values or such
-  integers. Anything else is an `ArgumentError` naming it.
+  integers. A value of another type is an `ArgumentError` naming it.
 - `filepath::AbstractString`: an existing folder.
 - `filename::AbstractString`: name of the `.mat` file; an existing file of that name is
   rewritten.
@@ -30,14 +30,27 @@ Which fields are written, which are dropped and what a load gives back are on th
 - The file is written in full to a new file in the same folder and then renamed over the
   target, so the name holds the old file or the whole new one, and a save that fails while
   writing leaves an existing file as it was. A rename that fails, or is interrupted, keeps the
-  new file and names it; on the lab's network share (CIFS) a file another program has open
-  cannot be replaced, and the share then deletes the old file, so the name can hold neither
-  file and the kept new file holds the data. The saved file is a new file (owned by whoever
-  saves, with the folder's usual mode for a new file). What it refuses, and how a file is
-  replaced, are on the [SMITE files](@ref) page.
+  new file, complete, and names it; on the lab's network share (CIFS) a file another program
+  has open cannot be replaced, and the share then deletes the old file, so the name can hold
+  neither file and the kept new file holds the data. On NFS a rename can complete and still
+  report an error: the new contents are then at the target and no new file is kept, and the
+  error says the save may have completed and names the path to check. The saved file is a new
+  file (owned by whoever saves, with the folder's usual mode for a new file). What it refuses,
+  and how a file is replaced, are on the [SMITE files](@ref) page.
 
 - `σ_xy`, and in 3D `σ_xz` and `σ_yz`, are not saved: SMITE has no covariance fields, and they
   load as 0.
+
+- Only the checks above and on the [SMITE files](@ref) page give an `ArgumentError`. An SMLD that
+  lacks what `save_smite` reads (an emitter type without the fitted fields, or metadata with a
+  key that is not a string, on a custom SMLD) fails with another error, before anything is
+  written.
+
+- A load gives back positions rounded to the nearest value the file holds for
+  `X = (x - x_edge) / pixel_size + 0.5` (single when every value of the column is `Float32`): a
+  position closer to such a value than the stored precision resolves comes back as that value.
+  With 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is stored as `X = 0.5f0`,
+  the camera's corner (x = 0), and loads as 0; the first pixel's center is `X = 1`, x = 0.05 µm.
 
 # Example
 ```jldoctest
@@ -516,8 +529,11 @@ function _pixel_column(what, col, origin, px)
     return out
 end
 
-# An integer a MATLAB double holds exactly: at most 2^53 in size, and at least `lo`.
-_lab_whole(v, lo=-2^53) = v isa Integer && max(lo, -2^53) <= v <= 2^53
+# An integer a MATLAB double holds exactly: at most 2^53 in size, and at least `lo`. The limit is
+# an Int64 constant: `2^53` computed in a 32-bit Julia's native Int wraps to 0.
+const _EXACT_INT_LIMIT = Int64(2)^53
+_lab_whole(v, lo=-_EXACT_INT_LIMIT) =
+    v isa Integer && max(lo, -_EXACT_INT_LIMIT) <= v <= _EXACT_INT_LIMIT
 
 # A count as a MATLAB double, at least the loaders' bound for `key` (_SMITE_COUNT_MIN), so that
 # every file save_smite writes loads; and the emitters' indices `what`, one per emitter.
