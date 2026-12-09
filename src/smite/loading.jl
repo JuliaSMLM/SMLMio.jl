@@ -79,13 +79,20 @@ end
 
 # The camera the loaders build from XSize, YSize and the pixel size. In Float32, a large image or
 # pixel size can give edges that are not finite or that round onto each other, which is an
-# ArgumentError; save_smite checks the camera it writes with this too.
+# ArgumentError; save_smite checks the camera it writes with this too. SMLMCore 0.1.1 refuses
+# such edges itself with an InexactError, which becomes the same ArgumentError; SMLMCore 0.1.0
+# builds them, and the check below finds them.
 function _smite_camera(where, xsize, ysize, px)
-    camera = IdealCamera(1:xsize, 1:ysize, px)
+    bad() = ArgumentError("$where: $xsize × $ysize pixels of $px µm do not give finite, " *
+                          "increasing pixel edges in $(typeof(px))")
+    camera = try
+        IdealCamera(1:xsize, 1:ysize, px)
+    catch e
+        e isa InexactError || rethrow()
+        throw(bad())
+    end
     increasing(e) = all(isfinite, e) && all(k -> e[k+1] > e[k], 1:length(e)-1)
-    increasing(camera.pixel_edges_x) && increasing(camera.pixel_edges_y) || throw(ArgumentError(
-        "$where: $xsize × $ysize pixels of $px µm do not give finite, increasing pixel edges " *
-        "in $(typeof(px))"))
+    increasing(camera.pixel_edges_x) && increasing(camera.pixel_edges_y) || throw(bad())
     return camera
 end
 

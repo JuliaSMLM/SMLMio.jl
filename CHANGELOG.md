@@ -19,6 +19,11 @@ Fixed:
 - `smart_h5_to_array` with a `max_frames` below 1 returns an empty `(ny, nx, 0)` stack of the
   file's element type without reading, as 0.1.1 said it does; with HDF5.jl 0.16.10 the read of no
   frames failed.
+- With SMLMCore 0.1.1, a SMITE file whose image size and pixel size give camera edges that cannot
+  be represented (not finite, or rounding onto each other in `Float32`) is again SMLMio's
+  `ArgumentError` naming the file, the image size and the pixel size, from the loaders and from
+  `save_smite`. SMLMCore 0.1.1's `IdealCamera` throws an `InexactError` for such edges itself,
+  which reached the caller.
 
 ## 0.1.1 (2026-12-01)
 
