@@ -8,10 +8,17 @@ Changed:
   skipped it with a warning and left it out of `n_frames` and `frames_per_block`, although
   `load_mic_h5` reads it as one frame. The readers now accept the same blocks, so `n_frames` is
   the number of frames `load_mic_h5` returns for the whole file and entry `k` of
-  `frames_per_block` is the number of those frames whose `dataset_indices` is `k`.
-- Documentation: the guide [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/)
-  states each rule of the MIC and SMART readers once, and the readers' docstrings give their
-  arguments, return values, errors and limits in short and link to it.
+  `frames_per_block` is the number of those frames whose `dataset_indices` is `k`. See
+  [MIC and SMART files](docs/src/guide/h5.md).
+- Documentation: the guide [MIC and SMART files](docs/src/guide/h5.md) states each rule of the
+  MIC and SMART readers once, and the readers' docstrings give their arguments, return values,
+  errors and limits in short and link to it.
+
+Fixed:
+
+- `smart_h5_to_array` with a `max_frames` below 1 returns an empty `(ny, nx, 0)` stack of the
+  file's element type without reading, as 0.1.1 said it does; with HDF5.jl 0.16.10 the read of no
+  frames failed.
 
 ## 0.1.1 (2026-12-01)
 

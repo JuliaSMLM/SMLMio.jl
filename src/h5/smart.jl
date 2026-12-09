@@ -31,7 +31,7 @@ A `NamedTuple` with fields:
 - `file_size_gb`: size of the file in GB
 
 Throws an `ArgumentError` for an unknown `dimension_order` tag; a file without `Main/data` is
-HDF5.jl's error.
+HDF5.jl's error, and a `Main/data` of fewer than three dimensions is an error.
 
 # Limits
 - Untagged data are taken as legacy `[x, y]`.
@@ -115,7 +115,7 @@ by [`load_smart_h5_info`](@ref) and [`load_smart_h5`](@ref).
 
 # Arguments
 - `filepath`: path to the SMART file
-- `max_frames`: read at most this many frames (default `nothing`, every frame)
+- `max_frames`: read at most this many frames (default `nothing`, every frame; below 1, none)
 - `verbose`: print the time the HDF5 read took (default `false`)
 
 # Returns
@@ -123,7 +123,7 @@ by [`load_smart_h5_info`](@ref) and [`load_smart_h5`](@ref).
   the smart microscope's files)
 - `info::NamedTuple`: the file's info, as [`load_smart_h5_info`](@ref) returns it
 
-Throws as [`load_smart_h5`](@ref) does.
+Throws as [`load_smart_h5`](@ref) does, and errs on a `Main/data` of fewer than three dimensions.
 
 # Limits
 - Untagged data are taken as legacy `[x, y]`.
@@ -145,7 +145,13 @@ function smart_h5_to_array(filepath::AbstractString; max_frames = nothing, verbo
         1:min(max_frames, info.nframes)
     end
 
-    t1 = @elapsed data = load_smart_h5(filepath, frame_range = frame_range)
+    # No frames selected (a max_frames below 1): an empty stack, never an empty read, which
+    # HDF5.jl 0.16.10 refuses.
+    t1 = @elapsed data = if frame_range !== nothing && isempty(frame_range)
+        Array{info.dtype}(undef, info.height, info.width, 0)
+    else
+        load_smart_h5(filepath, frame_range = frame_range)
+    end
     verbose && println("    HDF5 read: $(round(t1, digits = 2))s")
 
     return data, info

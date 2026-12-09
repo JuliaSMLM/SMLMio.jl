@@ -64,50 +64,54 @@ function _mic_block(f, dk::String)
     return dset
 end
 
-# [y, x] size of an image dataset stored in `layout`.
-function _mic_yx_size(dset, layout::Symbol)
-    sz = size(dset)
-    return layout == :yx ? (sz[1], sz[2]) : (sz[2], sz[1])
+const _MicImageBlock = @NamedTuple{
+    dset::Dataset, frames::Int, layout::Symbol, size::Tuple{Int, Int}
+}
+
+# Data block `dk` if it holds images (`_mic_block`): its dataset, frame count (1 for a 2-D
+# block), stored layout (`default` when untagged) and [y, x] size. Otherwise `nothing`, after a
+# warning naming `warn` (the caller) when it is given. A block whose size cannot be read is
+# skipped like one whose rank cannot.
+function _mic_image_block(f, dk::String, default::Symbol; warn::Union{String, Nothing} = nothing)
+    dset, sz = try
+        d = _mic_block(f, dk)
+        d, size(d)
+    catch e
+        e isa InterruptException && rethrow()
+        # Skip the block, but surface the loss: a silently dropped block otherwise shows up
+        # only as a frame-count mismatch.
+        warn === nothing || @warn "$warn: skipping unreadable data block \"$dk\"" exception = e
+        return nothing
+    end
+    layout = _h5_layout(dset, default)   # outside the try: a bad tag is an error, not a skip
+    yx = layout == :yx ? (sz[1], sz[2]) : (sz[2], sz[1])
+    return _MicImageBlock((dset, get(sz, 3, 1), layout, yx))
 end
 
-# The blocks among `data_keys` that hold images (`_mic_block`), in order, each with its key,
-# dataset, frame count (1 for a 2-D block), stored layout and [y, x] size. Any other block is
-# skipped, with a warning naming `warn` (the caller) when it is given.
+# The blocks among `data_keys` that hold images, in order (`_mic_image_block`).
 function _mic_image_blocks(f, data_keys; warn::Union{String, Nothing} = nothing)
     default = _mic_default_layout(f)
-    blocks = @NamedTuple{
-        key::String, dset::Dataset, frames::Int, layout::Symbol, size::Tuple{Int, Int}
-    }[]
+    blocks = _MicImageBlock[]
     for dk in data_keys
-        dset = try
-            _mic_block(f, dk)
-        catch e
-            e isa InterruptException && rethrow()
-            # Skip the block, but surface the loss: a silently dropped block otherwise shows
-            # up only as a frame-count mismatch.
-            warn === nothing ||
-                @warn "$warn: skipping unreadable data block \"$dk\"" exception = e
-            continue
-        end
-        layout = _h5_layout(dset, default)   # outside the try: a bad tag is an error, not a skip
-        push!(
-            blocks,
-            (; key = dk, dset, frames = size(dset, 3), layout, size = _mic_yx_size(dset, layout))
-        )
+        b = _mic_image_block(f, dk, default; warn = warn)
+        b === nothing || push!(blocks, b)
     end
     return blocks
 end
 
 # Resolved layout and [y, x] size of the file's data (its first block that holds images), or
-# `(Writer rule, nothing)` when there is none.
+# `(Writer rule, nothing)` when there is none. Only the tags of the blocks after that one are
+# read (by `_mic_check_layouts`), not their ranks or sizes.
 function _mic_data_layout_size(f)
     default = _mic_default_layout(f)
     _h5_exists(f, "Channel01/Zposition001") || return default, nothing
     data_keys = _mic_data_keys(f)
     _mic_check_layouts(f, data_keys)   # every block, not just the first readable one
-    blocks = _mic_image_blocks(f, data_keys)
-    isempty(blocks) && return default, nothing
-    return first(blocks).layout, first(blocks).size
+    for dk in data_keys
+        b = _mic_image_block(f, dk, default)
+        b === nothing || return b.layout, b.size
+    end
+    return default, nothing
 end
 
 # Read an image dataset (any array) of a MIC file as [y, x(, frame)].
@@ -190,13 +194,8 @@ function load_mic_h5_info(filepath::AbstractString)
             height = h,
             width = w,
             n_frames = sum(frames_per_block; init = 0),
-            # n_blocks must be the RAW key count, not the readable count: downstream
-            # (_resolve_file_sources → load_mic_h5_block) addresses blocks by their
-            # ordinal in this same sorted `data_keys` list, so `1:n_blocks` has to line
-            # up with it. `frames_per_block` (readable only) may therefore be shorter;
-            # an unreadable block is surfaced by the warning above rather than by shrinking
-            # the count (which would misalign block ordinals and silently load the wrong
-            # dataset).
+            # every key, never only the blocks that hold images: SMLMAnalysis's
+            # _resolve_file_sources passes 1:n_blocks to load_mic_h5_block
             n_blocks = length(data_keys),
             frames_per_block = frames_per_block,
             has_calibration = all(p -> _mic_calibration_entry(f, p), _MIC_CALIBRATION_ENTRIES),
@@ -292,7 +291,8 @@ A `NamedTuple` of `(ny, nx)` `Float32` maps:
 - `readnoise`: read noise, e⁻ rms
 - `gain`: gain, e⁻/ADU
 
-Throws as [`load_mic_h5_calibration`](@ref) does.
+Throws as [`load_mic_h5_calibration`](@ref) does, and passes on the conversion's errors (from
+`sqrt` of a negative variance, say).
 
 See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the
 conversion.
@@ -321,7 +321,8 @@ of [`load_mic_h5`](@ref).
 # Returns
 An SMLMCore `SCMOSCamera`.
 
-Throws as [`load_mic_h5_calibration`](@ref) does.
+Throws as [`load_mic_h5_calibration`](@ref) does, and passes on the errors of the conversion
+(from `sqrt` of a negative variance, say) and of `SCMOSCamera`.
 
 # Limits
 - The pixel size is never read from the file.
@@ -357,8 +358,8 @@ Read one data block of a MIC file as `[y, x]` then frame.
 `(ny, nx)`.
 
 Throws an `ArgumentError` for a `block_num` out of range, a block that holds no images (a block
-that is a link to nothing is HDF5.jl's error), or an unknown `dimension_order` tag on any block;
-a file without `Channel01/Zposition001` is HDF5.jl's error.
+that is a link to nothing, or whose dimensions cannot be read, is HDF5.jl's error), or an unknown
+`dimension_order` tag on any block; a file without `Channel01/Zposition001` is HDF5.jl's error.
 
 # Limits
 - Untagged data are taken as `[x, y]` unless the file's writer is the SeqSR PC's.

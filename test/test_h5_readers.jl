@@ -583,10 +583,12 @@ end
 end
 
 # The testsets below pin behavior of SMLMAnalysis's main branch (7f5f147) that is kept: flat
-# block datasets, dataset_indices after a skipped block, a block stored as a 2-D dataset, and
-# detect_h5_format on links to nothing at Main/data or Channel01/Zposition001. Two pin behavior
-# that is new in this move: the limits of load_mic_h5 (negative max_frames, max_blocks below
-# 1), and detect_h5_format on files where Main or Channel01 is a dataset.
+# block datasets, dataset_indices after a skipped block, load_mic_h5 and load_mic_h5_block on a
+# block stored as a 2-D dataset, and detect_h5_format on links to nothing at Main/data or
+# Channel01/Zposition001. Others pin behavior that is new: the limits of load_mic_h5 (negative
+# max_frames, max_blocks below 1), detect_h5_format on files where Main or Channel01 is a
+# dataset, and (from 0.1.2) load_mic_h5_info counting a 2-D block as one frame, where
+# SMLMAnalysis skips it.
 
 @testset "flat MIC datasets (no block group) load like block groups" begin
     mktempdir() do dir
@@ -990,14 +992,36 @@ end
             HDF5.create_group(g, "Data0002")      # a group without its dataset: skipped
         end
         skipped2 = r"skipping unreadable data block \"Data0002\""
-        images, indices = @test_logs (:warn, skipped2) match_mode = :any load_mic_h5(path)
-        info = @test_logs (:warn, skipped2) match_mode = :any load_mic_h5_info(path)
+        # exactly the skipped block's warning: none for the 2-D block
+        images, indices = @test_logs (:warn, skipped2) load_mic_h5(path)
+        info = @test_logs (:warn, skipped2) load_mic_h5_info(path)
         @test images == cat(b1, reshape(frame, 5, 7, 1), b4; dims = 3)
         @test info.n_blocks == 4
         @test sum(info.frames_per_block) == info.n_frames == size(images, 3)
         @test length(info.frames_per_block) == maximum(indices)
         for k in eachindex(info.frames_per_block)
             @test count(==(k), indices) == info.frames_per_block[k]
+        end
+    end
+end
+
+# Review round 1 of pull request 11: fails on HDF5.jl 0.16.10 before the fix, where reading no
+# frames throws.
+
+@testset "smart_h5_to_array with max_frames below 1 returns an empty stack" begin
+    mktempdir() do dir
+        yx = _layout_yx()
+        for (name, stored, tag) in (
+                ("tagged", yx, "y,x,frame"), ("untagged", _layout_xy(yx), nothing),
+            )
+            path = joinpath(dir, "smart_$name.h5")
+            _write_smart(path, stored; tag = tag)
+            for m in (0, -1, -5)
+                data, info = smart_h5_to_array(path; max_frames = m)
+                @test data isa Array{UInt16, 3}
+                @test size(data) == (_LAYOUT_NY, _LAYOUT_NX, 0)
+                @test info.nframes == 3
+            end
         end
     end
 end
