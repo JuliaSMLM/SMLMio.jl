@@ -17,15 +17,26 @@
 """
     load_smart_h5_info(filepath)
 
-Load metadata about a SMART microscope HDF5 file without reading the full dataset. See
-[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+Describe a SMART microscope file's frames without reading them.
 
-Returns a NamedTuple with:
-- filepath: the path as given to this function (a relative path stays relative)
-- width, height, nframes: Image dimensions (`height` = rows = y, `width` = columns = x,
-  whichever layout the file stores; see [`load_smart_h5`](@ref))
-- dtype: Element type of the stored images (`UInt16` in the smart microscope's files)
-- file_size_gb: Approximate file size in GB
+# Arguments
+- `filepath`: path to the SMART file
+
+# Returns
+A `NamedTuple` with fields:
+- `filepath`: the path as given (a relative path stays relative)
+- `width`, `height`, `nframes`: image size in pixels, `[y, x]` (`height` = rows = y,
+  `width` = columns = x), and the number of frames
+- `dtype`: element type of the stored images (`UInt16` in the smart microscope's files)
+- `file_size_gb`: size of the file in GB
+
+Throws an `ArgumentError` for an unknown `dimension_order` tag; a file without `Main/data` is
+HDF5.jl's error, and a `Main/data` of fewer than three dimensions is an error.
+
+# Limits
+- Untagged data are taken as legacy `[x, y]`.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 
 # Example
 ```julia
@@ -54,28 +65,25 @@ end
 """
     load_smart_h5(filepath; frame_range=nothing)
 
-Load image data from a SMART microscope HDF5 file, as `[y, x]` then frame.
-
-The stored layout is read from the dataset's `dimension_order` attribute (`"y,x,frame"`,
-`"y,x"`, `"y,x,z"`, `"HWN"`, `"HW"` load as stored; `"x,y,frame"`, `"x,y"`, `"x,y,z"` are
-converted; any other value throws `ArgumentError`). A file without the attribute is legacy
-`[x, y]` (written before 2026-01-29) and is converted once here: the rule works by absence,
-so a file without the attribute is always taken as `[x, y]`. A file without `Main/data`
-(a MIC file, say) is an error from HDF5.jl, as is a `frame_range` past the last frame: see
-[`detect_h5_format`](@ref). See lab decision 0040,
-[SMLMDocs `pixels.md`](https://JuliaSMLM.github.io/SMLMDocs.jl/dev/pixels/) and
-[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+Read frames of a SMART microscope file as `[y, x]` then frame.
 
 # Arguments
-- `filepath`: Path to the HDF5 file
-- `frame_range`: Optional range of frames to load (e.g., 1:1000), or a single frame
-  index (e.g., 5), which returns that one frame as a `Matrix`. If nothing, loads
-  all frames.
+- `filepath`: path to the SMART file
+- `frame_range`: a range of frames (e.g. `1:1000`), one frame index (e.g. `5`), or `nothing`
+  (the default) for every frame
 
 # Returns
-- `data::Array{T, 3}`: Image data `(ny, nx, frames)` for a range or `nothing`;
-  `Matrix{T}` `(ny, nx)` for a single frame index. `T` is the dataset's stored element type,
-  `UInt16` in the smart microscope's files.
+- `data::Array{T, 3}`: `(ny, nx, frames)` for a range or `nothing`; `Matrix{T}` `(ny, nx)` for
+  one frame index. `T` is the dataset's stored element type, `UInt16` in the smart
+  microscope's files.
+
+Throws an `ArgumentError` for an unknown `dimension_order` tag; a file without `Main/data` or a
+`frame_range` past the last frame is HDF5.jl's error.
+
+# Limits
+- Untagged data are taken as legacy `[x, y]`.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 
 # Example
 ```julia
@@ -102,21 +110,25 @@ end
 """
     smart_h5_to_array(filepath; max_frames=nothing, verbose=false)
 
-Load SMART microscope data as an `[y, x]` array for SMLM processing.
-
-Same layout rule as [`load_smart_h5`](@ref): `[y, x]` tags load unchanged, `[x, y]` tags
-and untagged legacy files are converted once. Nothing is permuted twice. See
-[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+Read the first frames of a SMART microscope file as `[y, x]` then frame, with the file's info,
+by [`load_smart_h5_info`](@ref) and [`load_smart_h5`](@ref).
 
 # Arguments
-- `filepath`: Path to the HDF5 file
-- `max_frames`: Optional maximum number of frames to load
+- `filepath`: path to the SMART file
+- `max_frames`: read at most this many frames (default `nothing`, every frame; below 1, none)
 - `verbose`: print the time the HDF5 read took (default `false`)
 
 # Returns
-- `data::Array{T, 3}`: Image data `(ny, nx, frames)`, `T` the dataset's stored element type
-  (`UInt16` in the smart microscope's files)
-- `info::NamedTuple`: File metadata, as [`load_smart_h5_info`](@ref) returns it
+- `data::Array{T, 3}`: `(ny, nx, frames)`, `T` the dataset's stored element type (`UInt16` in
+  the smart microscope's files)
+- `info::NamedTuple`: the file's info, as [`load_smart_h5_info`](@ref) returns it
+
+Throws as [`load_smart_h5`](@ref) does, and errs on a `Main/data` of fewer than three dimensions.
+
+# Limits
+- Untagged data are taken as legacy `[x, y]`.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 
 # Example
 ```julia
@@ -133,7 +145,13 @@ function smart_h5_to_array(filepath::AbstractString; max_frames = nothing, verbo
         1:min(max_frames, info.nframes)
     end
 
-    t1 = @elapsed data = load_smart_h5(filepath, frame_range = frame_range)
+    # No frames selected (a max_frames below 1): an empty stack, never an empty read, which
+    # HDF5.jl 0.16.10 refuses.
+    t1 = @elapsed data = if frame_range !== nothing && isempty(frame_range)
+        Array{info.dtype}(undef, info.height, info.width, 0)
+    else
+        load_smart_h5(filepath, frame_range = frame_range)
+    end
     verbose && println("    HDF5 read: $(round(t1, digits = 2))s")
 
     return data, info
