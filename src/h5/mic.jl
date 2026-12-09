@@ -55,26 +55,59 @@ function _mic_check_layouts(f, data_keys)
     return nothing
 end
 
-# Resolved layout and [y, x] size of the file's data (its first readable block), or
+# The dataset of data block `dk`, which holds images only as a 2-D (one frame) or 3-D dataset:
+# any other rank is an ArgumentError. Errors from resolving the block pass through.
+function _mic_block(f, dk::String)
+    dset = f[_resolve_data_path(f, dk)]
+    ndims(dset) in (2, 3) ||
+        throw(ArgumentError("data block \"$dk\" is a $(ndims(dset))-D dataset, not images"))
+    return dset
+end
+
+# [y, x] size of an image dataset stored in `layout`.
+function _mic_yx_size(dset, layout::Symbol)
+    sz = size(dset)
+    return layout == :yx ? (sz[1], sz[2]) : (sz[2], sz[1])
+end
+
+# The blocks among `data_keys` that hold images (`_mic_block`), in order, each with its key,
+# dataset, frame count (1 for a 2-D block), stored layout and [y, x] size. Any other block is
+# skipped, with a warning naming `warn` (the caller) when it is given.
+function _mic_image_blocks(f, data_keys; warn::Union{String, Nothing} = nothing)
+    default = _mic_default_layout(f)
+    blocks = @NamedTuple{
+        key::String, dset::Dataset, frames::Int, layout::Symbol, size::Tuple{Int, Int}
+    }[]
+    for dk in data_keys
+        dset = try
+            _mic_block(f, dk)
+        catch e
+            e isa InterruptException && rethrow()
+            # Skip the block, but surface the loss: a silently dropped block otherwise shows
+            # up only as a frame-count mismatch.
+            warn === nothing ||
+                @warn "$warn: skipping unreadable data block \"$dk\"" exception = e
+            continue
+        end
+        layout = _h5_layout(dset, default)   # outside the try: a bad tag is an error, not a skip
+        push!(
+            blocks,
+            (; key = dk, dset, frames = size(dset, 3), layout, size = _mic_yx_size(dset, layout))
+        )
+    end
+    return blocks
+end
+
+# Resolved layout and [y, x] size of the file's data (its first block that holds images), or
 # `(Writer rule, nothing)` when there is none.
 function _mic_data_layout_size(f)
     default = _mic_default_layout(f)
     _h5_exists(f, "Channel01/Zposition001") || return default, nothing
     data_keys = _mic_data_keys(f)
     _mic_check_layouts(f, data_keys)   # every block, not just the first readable one
-    for dk in data_keys
-        dset = try
-            f[_resolve_data_path(f, dk)]
-        catch e
-            e isa InterruptException && rethrow()
-            continue
-        end
-        ndims(dset) in (2, 3) || continue   # no image: skipped, as the loaders do
-        layout = _h5_layout(dset, default)
-        sz = size(dset)
-        return layout, layout == :yx ? (sz[1], sz[2]) : (sz[2], sz[1])
-    end
-    return default, nothing
+    blocks = _mic_image_blocks(f, data_keys)
+    isempty(blocks) && return default, nothing
+    return first(blocks).layout, first(blocks).size
 end
 
 # Read an image dataset (any array) of a MIC file as [y, x(, frame)].
@@ -144,52 +177,21 @@ println(info.n_blocks, " blocks, ", info.n_frames, " frames of ", info.width, " 
 """
 function load_mic_h5_info(filepath::AbstractString)
     return h5open(filepath, "r") do f
-        # Find data blocks
         data_keys = _mic_data_keys(f)
         _mic_check_layouts(f, data_keys)
-
-        # Count frames and get size
-        n_frames = 0
-        h, w = 0, 0
-        frames_per_block = Int[]
-
-        for dk in data_keys
-            try
-                data_path = _resolve_data_path(f, dk)
-                dset = f[data_path]
-                ndims(dset) in (2, 3) || throw(
-                    ArgumentError("data block \"$dk\" is a $(ndims(dset))-D dataset, not frames")
-                )
-                sz = size(dset)
-                # the image size comes from the first block with one, 2-D or 3-D; a 2-D block
-                # (one frame) has no frame count here and is skipped below, as documented
-                if h == 0
-                    yx = _h5_layout(dset, _mic_default_layout(f)) == :yx
-                    h, w = yx ? (sz[1], sz[2]) : (sz[2], sz[1])
-                end
-                ndims(dset) == 3 || throw(
-                    ArgumentError("data block \"$dk\" is a 2-D dataset (one frame), with no frame count")
-                )
-                n_frames += sz[3]
-                push!(frames_per_block, sz[3])
-            catch e
-                e isa InterruptException && rethrow()
-                # Skip blocks without valid data, but surface the loss — a silently
-                # dropped block otherwise shows up only as a frame-count mismatch.
-                @warn "load_mic_h5_info: skipping unreadable data block \"$dk\"" exception = e
-                continue
-            end
-        end
+        blocks = _mic_image_blocks(f, data_keys; warn = "load_mic_h5_info")
+        frames_per_block = Int[b.frames for b in blocks]
+        h, w = isempty(blocks) ? (0, 0) : first(blocks).size
 
         return (
             height = h,
             width = w,
-            n_frames = n_frames,
+            n_frames = sum(frames_per_block; init = 0),
             # n_blocks must be the RAW key count, not the readable count: downstream
             # (_resolve_file_sources → load_mic_h5_block) addresses blocks by their
             # ordinal in this same sorted `data_keys` list, so `1:n_blocks` has to line
             # up with it. `frames_per_block` (readable only) may therefore be shorter;
-            # an unreadable block is surfaced by the @warn above rather than by shrinking
+            # an unreadable block is surfaced by the warning above rather than by shrinking
             # the count (which would misalign block ordinals and silently load the wrong
             # dataset).
             n_blocks = length(data_keys),
@@ -349,14 +351,7 @@ function load_mic_h5_block(filepath::AbstractString, block_num::Int)
             throw(ArgumentError("Block $block_num out of range (1:$(length(data_keys)))"))
         end
 
-        dk = data_keys[block_num]
-        data_path = _resolve_data_path(f, dk)
-        dset = f[data_path]
-        ndims(dset) in (2, 3) || throw(
-            ArgumentError("data block \"$dk\" (block $block_num) is a $(ndims(dset))-D dataset, " *
-                "not images")
-        )
-        Float32.(_read_yx(f, dset))
+        Float32.(_read_yx(f, _mic_block(f, data_keys[block_num])))
     end
 end
 
@@ -432,60 +427,34 @@ function load_mic_h5(
             data_keys = data_keys[1:min(max_blocks, length(data_keys))]
         end
 
-        # Count total frames (using resolved paths)
-        frames_per_block = Int[]
-        valid_keys = String[]
-        for dk in data_keys
-            try
-                data_path = _resolve_data_path(f, dk)
-                dset = f[data_path]
-                # a 2-D block is one frame; any other rank is no image stack
-                ndims(dset) in (2, 3) || throw(
-                    ArgumentError("data block \"$dk\" is a $(ndims(dset))-D dataset, not images")
-                )
-                push!(frames_per_block, size(dset, 3))
-                push!(valid_keys, dk)
-            catch e
-                e isa InterruptException && rethrow()
-                # Skip blocks without valid data, but surface the loss — a silently
-                # dropped block otherwise shows up only as a frame-count mismatch.
-                @warn "load_mic_h5: skipping unreadable data block \"$dk\"" exception = e
-                continue
-            end
-        end
-        isempty(valid_keys) && throw(
+        # The selected blocks that hold images; each other block is warned about and skipped
+        blocks = _mic_image_blocks(f, data_keys; warn = "load_mic_h5")
+        isempty(blocks) && throw(
             ArgumentError(
                 "load_mic_h5: no selected data block of \"$filepath\" could be read " *
                     "($(length(data_keys)) selected)"
             )
         )
-        data_keys = valid_keys
-        n_frames_total = sum(frames_per_block)
+        n_frames_total = sum(b.frames for b in blocks)
         # Limit frames if requested
         n_to_load = max_frames === nothing ? n_frames_total : min(max_frames, n_frames_total)
         frames = frame_range === nothing ? (1:n_to_load) : frame_range
         checkbounds(Base.OneTo(n_to_load), frames)
 
-        # Get image size from first block
-        first_data_path = _resolve_data_path(f, data_keys[1])
-        first_data = f[first_data_path]
-        yx = _h5_layout(first_data, _mic_default_layout(f)) == :yx
-        h, w = yx ? size(first_data)[1:2] : size(first_data)[[2, 1]]
-
-        # Pre-allocate output
+        # Pre-allocate output, at the size of the first block
+        h, w = first(blocks).size
         images = Array{Float32}(undef, h, w, length(frames))
         dataset_indices = Vector{Int}(undef, length(frames))
 
         # Load data blocks
         block_start = 1
-        for (block_num, dk) in enumerate(data_keys)
+        for (block_num, b) in enumerate(blocks)
             (isempty(frames) || block_start > last(frames)) && break
-            block_end = block_start + frames_per_block[block_num] - 1
+            block_end = block_start + b.frames - 1
             lo, hi = max(first(frames), block_start), min(last(frames), block_end)
             if lo <= hi
-                data_path = _resolve_data_path(f, dk)
                 local_frames = (lo - block_start + 1):(hi - block_start + 1)
-                block_data = _read_yx(f, f[data_path]; frame_range = local_frames)
+                block_data = _read_yx(f, b.dset; frame_range = local_frames)
                 dest = (lo - first(frames) + 1):(hi - first(frames) + 1)
                 images[:, :, dest] = Float32.(block_data)
                 dataset_indices[dest] .= block_num

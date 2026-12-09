@@ -652,7 +652,7 @@ end
     end
 end
 
-@testset "a MIC block stored as a 2-D dataset: three results" begin
+@testset "a MIC block stored as a 2-D dataset is one frame to every reader" begin
     mktempdir() do dir
         path = joinpath(dir, "twod.h5")
         frame = _layout_yx(1)[:, :, 1]
@@ -665,10 +665,9 @@ end
         # ... load_mic_h5_block returns the matrix ...
         @test load_mic_h5_block(path, 1) == frame
         @test load_mic_h5_block(path, 1) isa Matrix{Float32}
-        # ... and load_mic_h5_info cannot read a frame count from it, so it skips it with a warning
-        skipped1 = r"skipping unreadable data block \"Data0001\""
-        info = @test_logs (:warn, skipped1) match_mode = :any load_mic_h5_info(path)
-        @test info.n_blocks == 2 && info.frames_per_block == [2] && info.n_frames == 2
+        # ... and load_mic_h5_info counts it as one frame, without a warning
+        info = @test_logs load_mic_h5_info(path)
+        @test info.n_blocks == 2 && info.frames_per_block == [1, 2] && info.n_frames == 3
     end
 end
 
@@ -915,11 +914,10 @@ end
         for (name, kw) in (("tagged", (tag = "y,x",)), ("legacy", (stored_xy = true,)))
             path = joinpath(dir, "one2d_$name.h5")
             _write_mic(path, [frame]; kw...)
-            skipped = r"skipping unreadable data block \"Data0001\""
-            info = @test_logs (:warn, skipped) match_mode = :any load_mic_h5_info(path)
+            info = @test_logs load_mic_h5_info(path)
             @test (info.height, info.width) == (2, 3)
-            # the frame count stays the documented one: a 2-D block is not counted
-            @test info.n_blocks == 1 && info.n_frames == 0 && isempty(info.frames_per_block)
+            # the 2-D block is one frame, as load_mic_h5 reads it
+            @test info.n_blocks == 1 && info.n_frames == 1 && info.frames_per_block == [1]
             @test size(load_mic_h5(path)[1]) == (2, 3, 1)
         end
     end
@@ -970,5 +968,36 @@ end
         end
         cal = load_mic_h5_calibration(path)
         @test cal.offset == maps.offset       # taken from Data0002's "x,y,frame", not the rank-1 tag
+    end
+end
+
+# 0.1.2-DEV: load_mic_h5 and load_mic_h5_info read the same blocks. Fails on 3fef30b, where
+# load_mic_h5_info skipped a 2-D block that load_mic_h5 reads as one frame.
+
+@testset "frames_per_block of load_mic_h5_info lines up with dataset_indices of load_mic_h5" begin
+    mktempdir() do dir
+        path = joinpath(dir, "aligned.h5")
+        b1, frame, b4 = _layout_yx(2), _layout_yx(1)[:, :, 1] .+ 5000.0f0, _layout_yx(3) .+ 9000.0f0
+        HDF5.h5open(path, "w") do f
+            g = HDF5.create_group(f, "Channel01/Zposition001")
+            for (dk, b, tag) in (
+                    ("Data0001", b1, "y,x,frame"), ("Data0003", frame, "y,x"),
+                    ("Data0004", b4, "y,x,frame"),
+                )
+                g[dk] = round.(UInt16, b)
+                HDF5.attrs(g[dk])["dimension_order"] = tag
+            end
+            HDF5.create_group(g, "Data0002")      # a group without its dataset: skipped
+        end
+        skipped2 = r"skipping unreadable data block \"Data0002\""
+        images, indices = @test_logs (:warn, skipped2) match_mode = :any load_mic_h5(path)
+        info = @test_logs (:warn, skipped2) match_mode = :any load_mic_h5_info(path)
+        @test images == cat(b1, reshape(frame, 5, 7, 1), b4; dims = 3)
+        @test info.n_blocks == 4
+        @test sum(info.frames_per_block) == info.n_frames == size(images, 3)
+        @test length(info.frames_per_block) == maximum(indices)
+        for k in eachindex(info.frames_per_block)
+            @test count(==(k), indices) == info.frames_per_block[k]
+        end
     end
 end
