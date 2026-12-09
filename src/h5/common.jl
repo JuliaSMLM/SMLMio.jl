@@ -51,15 +51,22 @@ _to_yx(a::AbstractArray) = ndims(a) == 2 ? permutedims(a) : permutedims(a, (2, 1
 """
     detect_h5_format(path) -> Symbol
 
-Tell which raw camera format an HDF5 file holds, from its structure alone: `:smart` for a
-SMART microscope file (it has `Main/data`, read by [`load_smart_h5`](@ref)) and `:mic` for a
-MIC file (it has `Channel01/Zposition001`, read by [`load_mic_h5`](@ref)). A file with both is
-`:smart`. Throws an `ArgumentError` naming the file when it has neither, as a SMART
-cell-finding snapshot or an SMLD file does. The structure is looked up group by group, so a
-file where `Main` or `Channel01` is a dataset, not a group, is an `ArgumentError` too (or `:mic`
-or `:smart` by its other path). A link to nothing at `Main/data` or `Channel01/Zposition001`
-counts as the name being there. See
-[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+Tell which raw camera format an HDF5 file holds, from its structure alone.
+
+# Arguments
+- `path`: path to the HDF5 file
+
+# Returns
+`:smart` for a SMART microscope file (it has `Main/data`, read by [`load_smart_h5`](@ref)),
+`:mic` for a MIC file (it has `Channel01/Zposition001`, read by [`load_mic_h5`](@ref)); a file
+with both is `:smart`.
+
+Throws an `ArgumentError` naming the file when it has neither.
+
+# Limits
+- Only the structure is looked at: a link to nothing at either path counts as the name.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 
 # Example
 ```julia

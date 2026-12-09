@@ -144,30 +144,33 @@ end
 """
     load_mic_h5_info(filepath) -> NamedTuple
 
-Get info about MIC H5 file without loading all data. Dimensions follow the lab image
-layout (`[y, x]`; legacy MATLAB files are recognized, see [`load_mic_h5`](@ref)). See
-[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+Describe a MIC file's data blocks and calibration without reading any image data.
 
-Returns NamedTuple with fields:
-- height, width: image dimensions (rows = y, columns = x)
-- n_frames: total frames across all blocks
-- n_blocks: number of data blocks (datasets) the file holds, readable or not; the block
-  numbers `1:n_blocks` of [`load_mic_h5_block`](@ref) address them in order
-- frames_per_block: Vector of frame counts per block this function can read (shorter than
-  `n_blocks` when a block is skipped; a 2-D block is skipped here, see below)
-- has_calibration: whether the `Calibration` group holds all of `CCDOffset`, `CCDVar` and
-  `Gain` as datasets (the maps [`build_camera_from_mic_h5`](@ref) needs); an empty or partly
-  filled group, or one of the three that is a group, gives `false`; other entries do not matter
-- file_size_gb: size of the file in GB
+# Arguments
+- `filepath`: path to the MIC file
 
-Only the first channel and z position (`Channel01/Zposition001`) is read. A data block that
-cannot be resolved to a dataset, or whose dimensions cannot be read, or that is not a 3-D dataset,
-is skipped with a warning (a block stored as a 2-D dataset, one frame, is one of these: its dimensions have no frame
-count, so it is not counted here although [`load_mic_h5`](@ref) reads it as one frame, so
-`n_frames` and `frames_per_block` here leave out frames that `load_mic_h5` returns); an unknown
-`dimension_order` tag on any block throws an `ArgumentError`. A file without
-`Channel01/Zposition001` (a SMART file, say) is an error from HDF5.jl: see
-[`detect_h5_format`](@ref).
+# Returns
+A `NamedTuple` with fields:
+- `height`, `width`: image size in pixels, `[y, x]` (rows = y, columns = x)
+- `n_frames`: frames over all blocks that hold images, as [`load_mic_h5`](@ref) returns them
+- `n_blocks`: every data block, whether or not it holds images; the block numbers `1:n_blocks`
+  of [`load_mic_h5_block`](@ref)
+- `frames_per_block`: frames of each block that holds images, in the numbering of
+  `dataset_indices` of [`load_mic_h5`](@ref)
+- `has_calibration`: whether the file holds the three maps [`build_camera_from_mic_h5`](@ref)
+  needs
+- `file_size_gb`: size of the file in GB
+
+Throws an `ArgumentError` for an unknown `dimension_order` tag on any block; a file without
+`Channel01/Zposition001` is HDF5.jl's error.
+
+# Limits
+- Untagged data are taken as `[x, y]` unless the file's writer is the SeqSR PC's.
+- Only `Channel01/Zposition001` is read.
+- A block that holds no images is skipped with a warning.
+- No pixels are read, so damaged pixels are not seen.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 
 # Example
 ```julia
@@ -205,25 +208,25 @@ end
 """
     load_mic_h5_calibration(filepath) -> NamedTuple
 
-Load raw calibration data from a MIC H5 file, in SMITE's stored units (unconverted).
+Read a MIC file's camera calibration maps as stored, in SMITE's units, as `(ny, nx)` arrays.
+[`load_mic_h5_calibration_for_scmos`](@ref) converts them to `SCMOSCamera`'s units.
 
-Returns NamedTuple with (offset, variance, gain) as 2D `(ny, nx)` arrays. A map's own
-`dimension_order` wins; an untagged map takes the layout of the first data block that
-resolves to a 2-D or 3-D dataset (that block's tag, else the `Writer` rule of [`load_mic_h5`](@ref)),
-even when that block is tagged `[y, x]` and the file's writer is a legacy one; a file with no
-data block uses the `Writer` rule. Legacy `[x, y]` maps are converted once. Throws
-`ArgumentError` if required calibration entries are missing (or are not datasets), a map is
-not 2-D, or a map is not `(ny, nx)` of the data.
-- `offset`: per-pixel dark offset, ADU
-- `variance`: per-pixel dark variance, ADU² (`Calibration/CCDVar`)
-- `gain`: per-pixel gain as STORED, ADU/e⁻ (SMITE convention: camera counts =
-  gain × photoelectrons + offset; photoelectrons are the detected photons, that is photons
-  times the quantum efficiency)
+# Arguments
+- `filepath`: path to the MIC file
 
-Use [`load_mic_h5_calibration_for_scmos`](@ref) to convert these to SCMOSCamera's units.
-A file without the maps, or with an empty `Calibration` group, throws an `ArgumentError`
-naming the missing entries. See
-[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+# Returns
+A `NamedTuple` of `(ny, nx)` maps:
+- `offset`: dark offset, ADU (`Calibration/CCDOffset`)
+- `variance`: dark variance, ADU² (`Calibration/CCDVar`)
+- `gain`: gain, ADU/e⁻ (`Calibration/Gain`)
+
+Throws an `ArgumentError` for a missing map, a map that is not a 2-D dataset or not the data's
+`(ny, nx)`, or an unknown `dimension_order` tag on any data block.
+
+# Limits
+- An untagged map takes the layout of the first data block that holds images.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 """
 function load_mic_h5_calibration(filepath::AbstractString)
     return h5open(filepath, "r") do f
@@ -277,14 +280,22 @@ end
 """
     load_mic_h5_calibration_for_scmos(filepath) -> NamedTuple
 
-Load calibration data and convert from SMITE's stored units to SCMOSCamera's convention.
-Maps are `(ny, nx)`, see [`load_mic_h5_calibration`](@ref).
+Read a MIC file's camera calibration maps, as [`load_mic_h5_calibration`](@ref) does, and
+convert them from SMITE's units to those of SMLMCore's `SCMOSCamera`.
 
-Returns NamedTuple with:
-- `offset`: per-pixel offset, ADU (the stored value, in ADU, converted to `Float32`)
-- `readnoise`: per-pixel readnoise, e⁻ rms = `sqrt(variance) / gain_stored` (SMITE converts
-  read noise variance from ADU² to e⁻² via `CCDVar ./ Gain.^2`; this is the rms of that)
-- `gain`: per-pixel gain, e⁻/ADU = `1 / gain_stored` (inverted from the stored ADU/e⁻ value)
+# Arguments
+- `filepath`: path to the MIC file
+
+# Returns
+A `NamedTuple` of `(ny, nx)` `Float32` maps:
+- `offset`: offset, ADU
+- `readnoise`: read noise, e⁻ rms
+- `gain`: gain, e⁻/ADU
+
+Throws as [`load_mic_h5_calibration`](@ref) does.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the
+conversion.
 """
 function load_mic_h5_calibration_for_scmos(filepath::AbstractString)
     cal = load_mic_h5_calibration(filepath)
@@ -298,22 +309,24 @@ end
 """
     build_camera_from_mic_h5(filepath; pixel_size, qe=1.0) -> SCMOSCamera
 
-Build an SCMOSCamera from MIC H5 per-pixel calibration data: offset (ADU), readnoise
-(e⁻ rms), and gain (e⁻/ADU), converted from the file's stored units by
-`load_mic_h5_calibration_for_scmos`.
-
-The camera's per-pixel maps are `(ny, nx)` and line up with `[y, x]` images from
-[`load_mic_h5`](@ref) (lab image layout, SMLMDocs `pixels.md`).
-
-Pixel size is never read from the file, whatever the file stores: it must be provided, and
-so must the QE unless it is 1. A file without all three maps as datasets (see `has_calibration` of
-[`load_mic_h5_info`](@ref)), or with a map that is not 2-D, throws an `ArgumentError`. See
-[MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+Build an `SCMOSCamera` from a MIC file's calibration maps, converted by
+[`load_mic_h5_calibration_for_scmos`](@ref). Its per-pixel maps line up with the `[y, x]` images
+of [`load_mic_h5`](@ref).
 
 # Arguments
-- `filepath`: Path to MIC H5 file with Calibration/ group
-- `pixel_size`: Pixel size in μm (required)
-- `qe`: Quantum efficiency 0-1 (default: 1.0)
+- `filepath`: path to the MIC file
+- `pixel_size`: pixel size in µm (required)
+- `qe`: quantum efficiency, 0 to 1 (default 1.0)
+
+# Returns
+An SMLMCore `SCMOSCamera`.
+
+Throws as [`load_mic_h5_calibration`](@ref) does.
+
+# Limits
+- The pixel size is never read from the file.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 
 # Example
 ```julia
@@ -332,15 +345,26 @@ end
 """
     load_mic_h5_block(filepath, block_num::Int) -> Array{Float32,3} or Matrix{Float32}
 
-Load a single data block from MIC H5 file as `(ny, nx, frames)`, `[y, x]` (same layout
-rule as [`load_mic_h5`](@ref)). block_num is 1-indexed and counts every data block of
-`Channel01/Zposition001` in sorted order, readable or not, as `n_blocks` of
-[`load_mic_h5_info`](@ref) does: it is not an entry of `dataset_indices` of
-[`load_mic_h5`](@ref) once a block has been skipped there. Throws an `ArgumentError` for a
-`block_num` out of range or a block that is a dataset of neither two nor three dimensions, and
-an error for a block that cannot be read (where `load_mic_h5` warns and skips a block it cannot
-resolve or whose dimensions it cannot read). A block stored
-as a 2-D dataset (one frame) is returned as a `Matrix`, `(ny, nx)`.
+Read one data block of a MIC file as `[y, x]` then frame.
+
+# Arguments
+- `filepath`: path to the MIC file
+- `block_num`: the block, `1:n_blocks` of [`load_mic_h5_info`](@ref), counting every block in
+  sorted order (not an entry of `dataset_indices` of [`load_mic_h5`](@ref))
+
+# Returns
+`(ny, nx, frames)` as `Float32`; a block stored as a 2-D dataset is a `Matrix{Float32}`
+`(ny, nx)`.
+
+Throws an `ArgumentError` for a `block_num` out of range, a block that holds no images (a block
+that is a link to nothing is HDF5.jl's error), or an unknown `dimension_order` tag on any block;
+a file without `Channel01/Zposition001` is HDF5.jl's error.
+
+# Limits
+- Untagged data are taken as `[x, y]` unless the file's writer is the SeqSR PC's.
+- Only `Channel01/Zposition001` is read.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 """
 function load_mic_h5_block(filepath::AbstractString, block_num::Int)
     return h5open(filepath, "r") do f
@@ -358,47 +382,33 @@ end
 """
     load_mic_h5(filepath; max_frames=nothing, max_blocks=nothing, frame_range=nothing) -> images, dataset_indices
 
-Load a MIC H5 file. Each block becomes a "dataset".
-`max_blocks` keeps the first blocks and `max_frames` the first frames; `frame_range` selects
-acquisition frames within those limits, and only the overlapping portions of data blocks are
-read. A `max_frames` below 0 or `max_blocks` below 1 is an `ArgumentError`.
+Read frames of a MIC file's data blocks into one `[y, x]` image stack, with the block of each
+frame. Only the parts of blocks the selection overlaps are read.
 
-Images follow the lab image layout (decision 0040, SMLMDocs `pixels.md`
-<https://JuliaSMLM.github.io/SMLMDocs.jl/dev/pixels/>): `[y, x]` then frame. Each
-dataset's stored layout is its `dimension_order` attribute (`"y,x,frame"`, `"y,x"`,
-`"y,x,z"`, `"HWN"`, `"HW"` load as stored; `"x,y,frame"`, `"x,y"`, `"x,y,z"` are
-converted; any other value throws `ArgumentError`, for any block of the file). Untagged
-datasets follow the file's writer: Metadata `Writer` starting `"MicroscopeSeqSR"` is
-`[y, x]`; otherwise (no `Writer`, or another one) the file is legacy MATLAB `[x, y]` and
-data and calibration maps are converted once, at load. An untagged calibration map takes the
-layout of the first data block that resolves to a 2-D or 3-D dataset (its tag, or the file's
-writer rule),
-which can differ from the writer rule when that block is tagged.
+# Arguments
+- `filepath`: path to the MIC file
+- `max_blocks`: keep the first `max_blocks` blocks (1 or more)
+- `max_frames`: keep the first `max_frames` frames (0 or more)
+- `frame_range`: frames to read within those limits, counted over the whole acquisition
 
-The layout rule works by absence: a file without tags whose `Writer` does not start with
-`"MicroscopeSeqSR"` is taken as stored `[x, y]`, so a future untagged `[y, x]` writer would
-be transposed (square images would hide it); such a writer must tag its datasets. Only the
-first channel and z position (`Channel01/Zposition001`) is read; other channels and z
-positions are ignored without a warning. A data block that cannot be resolved to a dataset,
-or whose dimensions cannot be read, or that is neither a 2-D nor a 3-D dataset, is skipped with a
-warning (a failure while reading its pixels is an error), so `dataset_indices` number the readable blocks only: after a skipped
-block they differ from the block numbers of [`load_mic_h5_block`](@ref) (with a skipped second
-block, the frames of the third block have the value 2 in `dataset_indices` and are block 3 for
-`load_mic_h5_block`). A
-block stored as a 2-D dataset (one frame) is read as one frame here, although
-[`load_mic_h5_info`](@ref) skips it, so its `n_frames` and `frames_per_block` do not count it:
-do not index `dataset_indices` with them. If no selected block can be read (`max_blocks = 1`
-and an unreadable first block, say), or the file has none, the call throws an `ArgumentError`;
-a `frame_range` past the last frame is an error, and so is a file without
-`Channel01/Zposition001` (a SMART file; see [`detect_h5_format`](@ref)). Without `frame_range`,
-`max_frames` or `max_blocks`, everything is read as `Float32`, four bytes per pixel in
-memory: read a long acquisition by `frame_range` or block by block. Pixel size is not read.
-See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/).
+# Returns
+- `images`: `Array{Float32, 3}`, `(ny, nx, frames)`
+- `dataset_indices`: `Vector{Int}`, the block of each frame, numbered among the blocks that
+  hold images (the numbering of `frames_per_block` of [`load_mic_h5_info`](@ref), not the block
+  numbers of [`load_mic_h5_block`](@ref))
 
-Returns:
-- images: 3D array (ny × nx × n_frames), `[y, x]`
-- dataset_indices: Vector{Int} mapping each frame to its block, as the ordinal of the block
-  among the readable ones (1-indexed)
+Throws an `ArgumentError` for a `max_frames` or `max_blocks` out of range, an unknown
+`dimension_order` tag on any block, or no selected block that holds images; a `frame_range` past
+the selected frames is an error, and a file without `Channel01/Zposition001` is HDF5.jl's.
+
+# Limits
+- Untagged data are taken as `[x, y]` unless the file's writer is the SeqSR PC's.
+- Only `Channel01/Zposition001` is read.
+- A block that holds no images is skipped with a warning.
+- The pixel size is not read.
+- Without `frame_range`, `max_frames` or `max_blocks`, the whole file is read into memory.
+
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 
 # Example
 ```julia

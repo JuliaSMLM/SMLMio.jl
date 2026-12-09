@@ -9,6 +9,9 @@ Changed:
   `load_mic_h5` reads it as one frame. The readers now accept the same blocks, so `n_frames` is
   the number of frames `load_mic_h5` returns for the whole file and entry `k` of
   `frames_per_block` is the number of those frames whose `dataset_indices` is `k`.
+- Documentation: the guide [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/)
+  states each rule of the MIC and SMART readers once, and the readers' docstrings give their
+  arguments, return values, errors and limits in short and link to it.
 
 ## 0.1.1 (2026-12-01)
 
