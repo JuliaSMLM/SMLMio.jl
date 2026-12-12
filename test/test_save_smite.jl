@@ -777,10 +777,12 @@ end
 @testset "save_smite checks the camera it writes and computes positions in Float64" begin
     em = Emitter2DFit{Float64}(1.0, 1.5, 1000.0, 10.0, 0.01, 0.01, 50.0, 2.0)
     mktempdir() do dir
-        # A camera the loaders would refuse is an ArgumentError, before anything is written
+        # A camera the loaders would refuse is an ArgumentError, before anything is written. The
+        # wide camera is built from its edges (the last two round to 2^24 in Float32), which
+        # SMLMCore 0.1.0 and 0.1.1 both accept; IdealCamera(2^24 + 1, 1, 1.0f0) throws in 0.1.1
         for (name, cam, msg) in (
                 ("ny0.mat", IdealCamera(2, 0, 0.125), "the camera has 2 × 0 pixels"),
-                ("wide.mat", IdealCamera(2^24 + 1, 1, 1.0f0), "16777217 × 1 pixels of 1.0 µm do not give finite, increasing"),
+                ("wide.mat", IdealCamera(Float32.(0:2^24 + 1), Float32[0, 1]), "16777217 × 1 pixels of 1.0 µm do not give finite, increasing"),
                 ("infedge.mat", IdealCamera([0.0, Inf], [0.0, 1.0]), "pixel edge 2 along x is Inf (Float64); SMLMio saves edges that are finite"))
             err = try save_smite(SMLMCore.BasicSMLD([em], cam, 1, 1), dir, name); nothing catch ex; ex end
             @test err isa ArgumentError
