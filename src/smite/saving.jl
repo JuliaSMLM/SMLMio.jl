@@ -112,15 +112,31 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
     end
     fx, fy = Vector{Float64}(ex), Vector{Float64}(ey)
     x0, y0 = fx[1], fy[1]
-    px = _uniform_pixel_size(fx, fy)
-    pxw = _smite_pixel_size("save_smite", "the camera's pixel size", eltype(ex) === Float32 ? Float32(px) : px)
-    rebuilt = _smite_camera("save_smite", nx, ny, pxw)
+    # The pixel size is the first pixel's width along x or, when the edges fail that check with it,
+    # the mean width along the axis with more pixels. Away from 0 a Float32 edge is rounded in
+    # proportion to its value, so in a crop of a larger camera the first width is off by that
+    # rounding, an error every pixel adds to; the mean divides it by the number of pixels.
+    written(px) = _smite_pixel_size("save_smite", "the camera's pixel size", eltype(ex) === Float32 ? Float32(px) : px)
+    same(f, re, px) = all(k -> abs((f[k] - f[1]) - Float64(re[k])) <= Float64(px) / 1000, eachindex(f))
+    function fits(px)
+        rebuilt = _smite_camera("save_smite", nx, ny, px)
+        return same(fx, rebuilt.pixel_edges_x, px) && same(fy, rebuilt.pixel_edges_y, px)
+    end
+    pxw = written(fx[2] - fx[1])
+    if !fits(pxw)
+        mean_px = nx >= ny ? (fx[end] - fx[1]) / nx : (fy[end] - fy[1]) / ny
+        # A mean that is no pixel size (edges that turn back, say) does not fit either
+        mean_fits = try
+            fits(written(mean_px))
+        catch e
+            e isa ArgumentError || rethrow()
+            false
+        end
+        mean_fits || throw(ArgumentError("save_smite: SMITE stores one square pixel size; this camera's " *
+            "pixels are not uniform and square (its edges are not those of $nx × $ny pixels of $pxw µm)"))
+        pxw = written(mean_px)
+    end
     pxf = Float64(pxw)
-    same(f, re) = all(k -> abs((f[k] - f[1]) - Float64(re[k])) <= pxf / 1000, eachindex(f))
-    same(fx, rebuilt.pixel_edges_x) && same(fy, rebuilt.pixel_edges_y) ||
-        throw(ArgumentError("save_smite: SMITE stores one square pixel size; this camera's pixels are " *
-                            "not uniform and square (its edges are not those of $nx × $ny pixels of " *
-                            "$pxw µm)"))
     # Positions in SMITE's pixels are computed in Float64 from the written pixel size, as the
     # loaders compute them back
     iszero(x0) && iszero(y0) || @warn("save_smite: the camera's first pixel edge is at ($x0, $y0) µm; " *
@@ -274,20 +290,6 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
     _check_mat_keys(s)
     _write_smd(joinpath(String(filepath), String(filename)), s)
     return nothing
-end
-
-# The pixel size save_smite writes for a camera with these edges: the first pixel's width along x
-# or, when the edges do not fit that, the mean width along the axis with more pixels. Away from 0 a
-# Float32 edge is rounded in proportion to its value, so in a camera cropped from a larger
-# one the first width is off by that rounding, and the error grows with every pixel; the mean
-# divides it by the pixel count. Edges that fit neither keep the first width, which the caller's
-# check refuses.
-function _uniform_pixel_size(fx, fy)
-    fits(px) = all(f -> all(k -> abs(f[k] - f[1] - (k - 1) * px) <= px / 1000, eachindex(f)), (fx, fy))
-    first_px = fx[2] - fx[1]
-    f = length(fx) >= length(fy) ? fx : fy
-    mean_px = (f[end] - f[1]) / (length(f) - 1)
-    return !fits(first_px) && fits(mean_px) ? mean_px : first_px
 end
 
 # The file is written in full to a new file beside the target and then renamed over it, so the
