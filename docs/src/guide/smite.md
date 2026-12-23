@@ -197,12 +197,11 @@ replaced). It contains:
   localizations, so save 2D and 3D data separately to keep it. The metadata's `Z` and `Z_SE`
   are then not saved either, so they never stand in for the emitters' `z`.
 - `XSize`, `YSize`, `PixelSize`, `NFrames`, `NDatasets` and `NDims`. `PixelSize` is single for a
-  `Float32` camera, so a generated camera, which starts at 0, loads back the same. It is the
-  first pixel's width along x or, when the edges do not fit that within a thousandth of a pixel,
-  the mean width along the axis with more pixels: the edges of a crop of a larger `Float32`
-  camera are rounded, so its first width can be off. The crop loads back with its edges, relative
-  to its first, within that limit. Counts and indices are doubles, as most SMITE results files
-  hold them. `n_frames` and `n_datasets`
+  `Float32` camera, so a generated camera, which starts at 0, loads back the same. It is
+  SMLMCore's `get_pixel_sizes` along the axis with more pixels, so a crop of a larger camera gets
+  its pixel size although its edges are rounded; the crop loads back with its edges, relative to
+  its first, within a thousandth of a pixel. Counts and indices are doubles, as most SMITE
+  results files hold them. `n_frames` and `n_datasets`
   must be integers of at least 0, and each emitter's `frame`, `dataset` and `track_id` integers,
   each of at most 2^53 in size, which a double holds exactly, so every file `save_smite` writes
   loads. Any other value (a whole `Float64`, a rational, `missing`) is an `ArgumentError` naming

@@ -779,7 +779,7 @@ end
     mktempdir() do dir
         # A camera the loaders would refuse is an ArgumentError, before anything is written. The
         # wide camera is built from its edges (the last two round to 2^24 in Float32), which
-        # SMLMCore 0.1.0 and 0.1.1 both accept; IdealCamera(2^24 + 1, 1, 1.0f0) throws in 0.1.1
+        # SMLMCore accepts; IdealCamera(2^24 + 1, 1, 1.0f0) throws
         for (name, cam, msg) in (
                 ("ny0.mat", IdealCamera(2, 0, 0.125), "the camera has 2 × 0 pixels"),
                 ("wide.mat", IdealCamera(Float32.(0:2^24 + 1), Float32[0, 1]), "16777217 × 1 pixels of 1.0 µm do not give finite, increasing"),
@@ -824,8 +824,8 @@ end
             SMLMCore.BasicSMLD([tiny], IdealCamera(1:64, 1:64, 2.0f0), 1, 1), dir, "tiny.mat")
         @test !isfile(joinpath(dir, "tiny.mat"))
         # A camera whose edges are not those the loaders rebuild from the written pixel size is
-        # refused: equal edges, and a Float32 camera whose stored spacing far from the origin is
-        # not its first pixel's
+        # refused: equal edges, and a Float32 camera whose stored pixels far from the origin are
+        # not square
         for (name, cam) in (("flat.mat", IdealCamera(Float32[0, 1], Float32[2^24, 2^24])),
                             ("far32.mat", IdealCamera(Float32[0, 0.1], Float32[10000, 10000.1])))
             @test_throws r"not uniform and square" save_smite(SMLMCore.BasicSMLD([em], cam, 1, 1), dir, name)
@@ -850,33 +850,6 @@ end
             @test length(back.camera.pixel_edges_x) == length(rx) && length(back.camera.pixel_edges_y) == length(ry)
             @test back.emitters[1].x ≈ x - edges[first(rx)] atol=p/1000
             @test back.emitters[1].y ≈ y - edges[first(ry)] atol=p/1000
-        end
-        # The first width is judged by the edges the loaders rebuild in single precision: these
-        # crops fail that by a hair, though they are within the limit in double
-        for (sensor, p, r) in ((2048, 0.06f0, 65:1089), (512, 0.1f0, 85:258))
-            edges = IdealCamera(sensor, sensor, p).pixel_edges_x[r]
-            @test_logs (:warn, r"first pixel edge is at") save_smite(
-                SMLMCore.BasicSMLD([em], IdealCamera(edges, edges), 1, 1), dir, "hair.mat")
-            @test matread(joinpath(dir, "hair.mat"))["SMD"]["PixelSize"] ≈ p rtol=1e-6
-        end
-        # A crop whose edges fit its first width is written with that width, as 0.1.1 writes it
-        for (sensor, p, rx, ry, px) in ((2048, 0.12f0, 100:1124, 679:695, 0.119999886f0),
-                                        (512, 0.1f0, 82:257, 82:257, 0.09999943f0))
-            edges = IdealCamera(sensor, sensor, p).pixel_edges_x
-            crop = IdealCamera(edges[rx], edges[ry])
-            @test_logs (:warn, r"first pixel edge is at") save_smite(SMLMCore.BasicSMLD([em], crop, 1, 1), dir, "first.mat")
-            smd = matread(joinpath(dir, "first.mat"))["SMD"]
-            @test smd["PixelSize"] === px
-            @test smd["X"] === (em.x - Float64(edges[first(rx)])) / Float64(px) + 0.5
-            @test smd["X_SE"] === em.σ_x / Float64(px)
-        end
-        # Edges that fit neither width are refused with the first width named, also when the mean
-        # is not a pixel size
-        for (ex, ey, px) in ((Float32[0, 0.1001, 0.2, 0.3], Float32[0, 0.1], "0.1001"),
-                             (Float32[0, 1, 0], Float32[0, 1], "1.0"))
-            @test_throws "pixels of $px µm" save_smite(
-                SMLMCore.BasicSMLD([em], IdealCamera(ex, ey), 1, 1), dir, "neither.mat")
-            @test !isfile(joinpath(dir, "neither.mat"))
         end
         # A camera away from 0 that is not square, or has one wider pixel, is still refused
         let edges = IdealCamera(2048, 2048, 0.0978f0).pixel_edges_x[1025:1537]

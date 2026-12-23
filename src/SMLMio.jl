@@ -38,7 +38,7 @@ module SMLMio
 using HDF5: HDF5, Dataset, Group, attrs, h5open
 using MAT: matopen, matwrite
 using SMLMCore: AbstractCamera, AbstractEmitter, AbstractSMLD, Emitter2DFit, Emitter3DFit,
-    IdealCamera, SCMOSCamera, emitter_ndims
+    IdealCamera, SCMOSCamera, emitter_ndims, get_pixel_sizes
 
 export SmiteSMD, SmiteSMLD, load_smite_2d, load_smite_3d, save_smite
 export detect_h5_format, load_mic_h5, load_mic_h5_info, load_mic_h5_block,

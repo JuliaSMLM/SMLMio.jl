@@ -26,9 +26,11 @@ Fixed:
   which reached the caller.
 - `save_smite` saves a `Float32` camera cropped from a larger one. It took the pixel size from the
   first pixel's width, which away from 0 is off by the rounding of the edges, and could refuse
-  the camera as "not uniform and square". When the edges do not fit that width within the
-  thousandth of a pixel allowed, it now tries the mean width along the axis with more pixels, for
-  a `Float64` camera too. Cameras that saved before are written as before.
+  the camera as "not uniform and square". It now takes SMLMCore's `get_pixel_sizes` along the axis
+  with more pixels. A crop that saved before can be written with a slightly different `PixelSize`,
+  closer to the camera's, and `X`, `Y` and their standard errors to match; for a whole
+  `SCMOSCamera` the difference is at most rounding in the last digit or two, and a whole
+  `IdealCamera` is written as before. SMLMio now needs SMLMCore 0.1.2.
 
 ## 0.1.1 (2026-12-01)
 
