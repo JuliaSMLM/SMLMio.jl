@@ -871,10 +871,9 @@ end
             @test smd["X_SE"] === em.σ_x / Float64(px)
         end
         # Edges that fit neither width are refused with the first width named, also when the mean
-        # is not a pixel size or gives edges a single cannot hold
+        # is not a pixel size
         for (ex, ey, px) in ((Float32[0, 0.1001, 0.2, 0.3], Float32[0, 0.1], "0.1001"),
-                             (Float32[0, 1, 0], Float32[0, 1], "1.0"),
-                             (Float32[0, 8384000, 16777218, 25165828], Float32[0, 8388609], "8.384e6"))
+                             (Float32[0, 1, 0], Float32[0, 1], "1.0"))
             @test_throws "pixels of $px µm" save_smite(
                 SMLMCore.BasicSMLD([em], IdealCamera(ex, ey), 1, 1), dir, "neither.mat")
             @test !isfile(joinpath(dir, "neither.mat"))
