@@ -24,6 +24,10 @@ Fixed:
   `ArgumentError` naming the file, the image size and the pixel size, from the loaders and from
   `save_smite`. SMLMCore 0.1.1's `IdealCamera` throws an `InexactError` for such edges itself,
   which reached the caller.
+- `save_smite` saves a `Float32` camera cropped from a larger one. It took the pixel size from the
+  first pixel's width, which away from 0 is off by the rounding of the edges, and could refuse
+  the camera as "not uniform and square". When the edges do not fit that width, it now takes the
+  mean width along the axis with more pixels. Cameras that saved before are written as before.
 
 ## 0.1.1 (2026-12-01)
 

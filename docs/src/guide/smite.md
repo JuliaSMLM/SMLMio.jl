@@ -197,7 +197,9 @@ replaced). It contains:
   localizations, so save 2D and 3D data separately to keep it. The metadata's `Z` and `Z_SE`
   are then not saved either, so they never stand in for the emitters' `z`.
 - `XSize`, `YSize` and `PixelSize` from the camera (`PixelSize` as single for a `Float32`
-  camera, so the file loads back with the same camera), `NFrames`, `NDatasets` and `NDims`; counts
+  camera, so the file loads back with the same camera; it is the width of the first pixel along
+  x or, when the edges do not fit that, as in a crop of a larger `Float32` camera, whose edges
+  are rounded, the mean width along the axis with more pixels), `NFrames`, `NDatasets` and `NDims`; counts
   and indices as doubles, as most SMITE results files hold them. `n_frames` and `n_datasets`
   must be integers of at least 0, and each emitter's `frame`, `dataset` and `track_id` integers,
   each of at most 2^53 in size, which a double holds exactly, so every file `save_smite` writes
