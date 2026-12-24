@@ -29,13 +29,21 @@ SMITE's simulator draws by the same rule. SMITE's own guide says that (1, 1) is 
 its fits do not follow that. SMLMio 0.1.0 and 0.1.1 did (`x = (X - 0.5) * PixelSize`), so their
 positions from a SMITE file are half a pixel larger in `x` and `y` than they should be.
 
-Files that 0.1.0 or 0.1.1 saved load right. From localizations loaded from SMITE they hold SMITE's
-own `X` and `Y`. From localizations made in Julia they hold `X` and `Y` by the old rule; the loaders
-recognize such a file (it has every field those versions wrote, not SMITE's `DriftX` and `ZOffset`,
-and its columns are stored as Julia writes them), read it by the old rule and warn that they did. One
-case cannot be told apart: SMITE's localizations put into a new SMLD without their metadata and saved
-by those versions are read by the old rule too, half a pixel too large. `save_smite` now writes a
-variable `SMLMio`, its version, beside the `SMD`, and such a file is never taken for an old one.
+A file that 0.1.0 or 0.1.1 saved from localizations made in Julia holds `X` and `Y` by the old rule. The
+loaders recognize such a file, read it by the old rule and warn that they did. A file those versions
+saved from localizations loaded from SMITE holds SMITE's own `X` and `Y` and loads by SMITE's rule.
+Where the two were mixed before such a save, check the positions against the images (half a pixel is
+`metadata["pixel_size"] / 2`):
+
+- SMITE's localizations saved without their metadata look like ones made in Julia. They load half a
+  pixel too large, with the warning.
+- Localizations made in Julia and saved with a SMITE file's metadata, or joined to a loaded SMITE file,
+  look like SMITE's. They load half a pixel too small, without a warning.
+- A file of localizations made in Julia that MATLAB then saved again loads half a pixel too small, with
+  a warning. An SMD built by hand in MATLAB with the same fields gets that warning too.
+
+`save_smite` now writes a variable `SMLMio`, its version, beside the `SMD`, and such a file is never
+taken for an old one.
 
 `X` is the column and `Y` the row of the array SMITE fitted, which is not always the array SMLMio's
 readers return: see [Positions on a recording's images](@ref). SMITE's frame connection sums
@@ -56,18 +64,20 @@ recording was stored, so nothing warns, and square images hide it.
 Two more settings move a position. SMITE's drift correction, on by default, subtracts `DriftX` and
 `DriftY` (pixels, one row per frame, one column per dataset; empty when it was off). And when
 `SMF.Data.DataROI` is set, SMITE fits only that region, and positions count from the region's first
-row and column; the `SMF` is in SMITE's results file, but SMLMio does not read it. The pixel under a
-localization `e` is then:
+row and column; its elements 5 and 6 are the first frame fitted and the step between frames. The
+`SMF` is in SMITE's results file, but SMLMio does not read it. The pixel under a localization `e` is
+then:
 
 ```julia
 images, dataset_indices = load_mic_h5("path/to/mic_data.h5")
 px, DriftX, DriftY = (smld.metadata[key] for key in ("pixel_size", "DriftX", "DriftY"))
 row1, column1 = 1, 1            # SMF.Data.DataROI(1:2), when SMITE fitted a region
+frame1, step = 1, 1             # SMF.Data.DataROI(5:6), when it fitted some of the frames
 
 X = e.x / px + (isempty(DriftX) ? 0 : DriftX[e.frame, e.dataset])
 Y = e.y / px + (isempty(DriftY) ? 0 : DriftY[e.frame, e.dataset])
 i, j = ceil(Int, Y) + row1 - 1, ceil(Int, X) + column1 - 1     # as the file stores the frame
-k = findfirst(==(e.dataset), dataset_indices) + e.frame - 1    # when SMITE fitted every block
+k = findfirst(==(e.dataset), dataset_indices) + frame1 - 1 + (e.frame - 1) * step    # when SMITE fitted every block
 
 images[i, j, k]                 # frames stored [y, x]: the SeqSR PC's Julia package
 images[j, i, k]                 # frames stored [x, y]: the MATLAB software

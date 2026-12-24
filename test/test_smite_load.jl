@@ -115,16 +115,16 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
     end
 
     @testset "the guide's way from a localization to its pixel" begin
-        # One spot per frame in two blocks of three frames, fitted by SMITE in a region that starts at
-        # row 5, column 9, then drift corrected: X and Y count from the region, less the drift.
-        ny, nx, px, row1, column1 = 31, 45, 0.1, 5, 9
+        # One spot in frames 2, 4 and 6 of two blocks, fitted by SMITE in those frames and in a region that
+        # starts at row 5, column 9, then drift corrected: X and Y count from the region, less the drift.
+        ny, nx, px, row1, column1, frame1, step = 31, 45, 0.1, 5, 9, 2, 2
         spots = [(20, 30), (12, 17), (9, 40), (25, 22), (14, 33), (27, 11)]     # row, column as stored
         drift = [0.0 3.4; 1.7 -2.3; -1.2 4.1]                                   # frame by dataset
-        stored = [zeros(UInt16, ny, nx, 3) for _ in 1:2]
+        stored = [zeros(UInt16, ny, nx, 6) for _ in 1:2]
         s = smite_smd(6; pixel_size=px, xsize=30.0, ysize=25.0)
         frame, dataset = repeat(1:3, 2), repeat(1:2; inner=3)
         for (n, (r, c)) in enumerate(spots)
-            stored[dataset[n]][r, c, frame[n]] = 100 + n
+            stored[dataset[n]][r, c, 2frame[n]] = 100 + n
             s["Y"][n] = r + 0.5 - (row1 - 1) - 2drift[frame[n], dataset[n]]
             s["X"][n] = c + 0.5 - (column1 - 1) - drift[frame[n], dataset[n]]
         end
@@ -147,7 +147,7 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
                     X = e.x / px + (isempty(DriftX) ? 0 : DriftX[e.frame, e.dataset])
                     Y = e.y / px + (isempty(DriftY) ? 0 : DriftY[e.frame, e.dataset])
                     i, j = ceil(Int, Y) + row1 - 1, ceil(Int, X) + column1 - 1
-                    k = findfirst(==(e.dataset), dataset_indices) + e.frame - 1
+                    k = findfirst(==(e.dataset), dataset_indices) + frame1 - 1 + (e.frame - 1) * step
                     tag === nothing ? images[j, i, k] : images[i, j, k]
                 end
                 @test found == 100 .+ (1:6)
@@ -163,13 +163,14 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             "Photons" => [900.0, 800.0], "Photons_SE" => [30.0, 30.0], "Bg" => [5.0, 5.0], "Bg_SE" => [0.5, 0.5],
             "FrameNum" => [1.0, 2.0], "DatasetNum" => [1.0, 1.0], "ConnectID" => [0.0, 0.0], "NFrames" => 5.0,
             "NDatasets" => 1.0, "XSize" => 64.0, "YSize" => 48.0, "PixelSize" => px, "NDims" => 2.0)
-        said = r"was saved by SMLMio 0.1.0 or 0.1.1 from localizations without SMITE's own fields"
+        said = r"looks like a file SMLMio 0.1.0 or 0.1.1 saved from localizations made in Julia"
         positions(smld) = ([e.x for e in smld.emitters], [e.y for e in smld.emitters])
         mktempdir() do dir
             write(name, s; mark...) = (matwrite(joinpath(dir, name), Dict("SMD" => s, (string(k) => v for (k, v) in mark)...)); SmiteSMD(dir, name))
             z = merge(old, Dict("Z" => [0.1, 0.2], "Z_SE" => [0.04, 0.04], "NDims" => 3.0))
             more = merge(old, Dict("analysis_date" => "today"))
-            for (load, s) in ((load_smite_2d, old), (load_smite_2d, more), (load_smite_3d, z))
+            drift = merge(old, Dict("DriftX" => zeros(5, 1)))      # a field of SMITE's, but not both it always writes
+            for (load, s) in ((load_smite_2d, old), (load_smite_2d, more), (load_smite_2d, drift), (load_smite_3d, z))
                 smld = @test_logs (:warn, said) load(write("old.mat", s))
                 @test all(positions(smld) .≈ (x, y))
                 # Saved again, it is by the new rule and marked
@@ -177,15 +178,21 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
                 again = @test_logs load(SmiteSMD(dir, "again.mat"))
                 @test all(positions(again) .≈ (x, y))
             end
-            # By SMITE's rule, without a warning: SMITE's data that they loaded and saved, the same fields
-            # written by MATLAB (two dimensions), and a marked file
+            # By SMITE's rule, without a warning: SMITE's data that they loaded and saved, a file without
+            # one of the fields they wrote, and a marked file
             byrule = (x .- px / 2, y .- px / 2)
             smite = merge(old, Dict("DriftX" => zeros(5, 1), "ZOffset" => zeros(0, 0)))
             matlab = Dict{String,Any}(k => v isa Vector ? col(v) : v for (k, v) in old)
-            for smd in (write("smite.mat", smite), write("matlab.mat", matlab), write("marked.mat", old; SMLMio="0.1.2"))
+            fewer = filter(kv -> first(kv) != "NDims", old)
+            for smd in (write("smite.mat", smite), write("fewer.mat", fewer), write("marked.mat", old; SMLMio="0.1.2"))
                 @test all(positions(@test_logs load_smite_2d(smd)) .≈ byrule)
             end
-            save_smite(load_smite_2d(write("m.mat", matlab)), dir, "fresh.mat")
+            # The same fields as MATLAB writes them (two dimensions): SMITE's rule, with a warning, since
+            # MATLAB may have saved an old file again
+            again = r"has the fields SMLMio writes and not SMITE's others, and loads by SMITE's rule"
+            smld = @test_logs (:warn, again) load_smite_2d(write("matlab.mat", matlab))
+            @test all(positions(smld) .≈ byrule)
+            save_smite(smld, dir, "fresh.mat")
             @test matread(joinpath(dir, "fresh.mat"))["SMLMio"] == string(pkgversion(SMLMio))
         end
     end

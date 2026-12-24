@@ -111,12 +111,12 @@ const _OLD_CORNER = 0.5
 const _OLD_SAVE_FIELDS = ("X", "Y", "X_SE", "Y_SE", "Photons", "Photons_SE", "Bg", "Bg_SE", "FrameNum",
     "DatasetNum", "ConnectID", "NFrames", "NDatasets", "XSize", "YSize", "PixelSize", "NDims")
 
-# Whether an unmarked file is one 0.1.0 or 0.1.1 saved from positions made in Julia. It has every field
-# they wrote; not DriftX and ZOffset, which SMITE always writes and a load and a save keep; and X as MAT
-# writes a Julia vector, with one HDF5 dimension, where MATLAB writes two.
-function _smite_old_save(path, varname, s)
-    all(k -> haskey(s, k), _OLD_SAVE_FIELDS) || return false
-    haskey(s, "DriftX") && haskey(s, "ZOffset") && return false
+# Whether an unmarked file can be one 0.1.0 or 0.1.1 saved from positions made in Julia: it has every
+# field they wrote, and not both DriftX and ZOffset, which SMITE always writes and a load and a save keep.
+_smite_old_fields(s) = all(k -> haskey(s, k), _OLD_SAVE_FIELDS) && !(haskey(s, "DriftX") && haskey(s, "ZOffset"))
+
+# Whether X is stored as MAT writes a Julia vector, with one HDF5 dimension; MATLAB writes two.
+function _julia_columns(path, varname)
     HDF5.ishdf5(path) || return false
     return h5open(path, "r") do f
         x = f["$varname/X"]
@@ -160,11 +160,17 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
     haskey(s, "X") || throw(ArgumentError("$where has no X field"))
     n = _smite_length(s["X"])
     corner = _SMITE_CORNER
-    if n > 0 && !marked && _smite_old_save(p, smd.varname, s)
-        corner = _OLD_CORNER
-        @warn("$where was saved by SMLMio 0.1.0 or 0.1.1 from localizations without SMITE's own fields, and loads " *
-              "by those versions' rule for positions. If the localizations came from SMITE, x and y are half a " *
-              "pixel too large; load SMITE's file instead. Save this one again to be rid of this warning")
+    if n > 0 && !marked && _smite_old_fields(s)
+        half = "half of metadata[\"pixel_size\"]"
+        if _julia_columns(p, smd.varname)
+            corner = _OLD_CORNER
+            @warn("$where looks like a file SMLMio 0.1.0 or 0.1.1 saved from localizations made in Julia, and loads by " *
+                  "those versions' rule for positions. If the localizations came from SMITE, subtract $half from x and " *
+                  "y. Then save it again to be rid of this warning")
+        else
+            @warn("$where has the fields SMLMio writes and not SMITE's others, and loads by SMITE's rule for positions. " *
+                  "If SMLMio 0.1.0 or 0.1.1 saved it before MATLAB did, add $half to x and y")
+        end
     end
 
     # Per-localization columns
