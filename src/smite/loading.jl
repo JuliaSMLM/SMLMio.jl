@@ -96,6 +96,12 @@ function _smite_camera(where, xsize, ysize, px)
     return camera
 end
 
+# SMITE's X (and Y) at the camera's corner, the outer edge of the first pixel, whose center is at 1.5.
+# SMITE's fit gives a position from the edge of its box, pixel ii covering ii to ii + 1 (the integral
+# in kernel_IntGauss1D, GPUgaussLib.cuh), and genLocalizations.m adds the box's first pixel, counted
+# from 1. Its simulator (gaussBlobImage.m) draws by the same rule.
+const _SMITE_CORNER = 1
+
 # Per-localization fields every SMITE fit writes; a file without one of them cannot be loaded.
 const _SMITE_REQUIRED = ["X", "Y", "Photons", "Bg", "X_SE", "Y_SE", "FrameNum"]
 const _SMITE_REQUIRED_3D = ["Z", "Z_SE"]
@@ -217,14 +223,14 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
             "$where: $key must hold whole numbers an Int holds, but row $(rows[bad]) is $(cols[key][rows[bad]])"))
     end
 
-    # SMITE stores X, Y and their standard errors in pixels, with (1, 1) the center of the top-left
-    # pixel; SMLMCore's positions are microns from the camera's corner. Z and Z_SE are microns in both.
+    # SMITE stores X, Y and their standard errors in pixels, with (1, 1) the camera's corner
+    # (_SMITE_CORNER); SMLMCore's positions are microns from that corner. Z and Z_SE are microns in both.
     f(key, i) = Float64(real(cols[key][i]))
     E = three_d ? Emitter3DFit{Float64} : Emitter2DFit{Float64}
     emitters = Vector{E}(undef, length(valid_indices))
     for (new_idx, i) in enumerate(valid_indices)
-        x = (f("X", i) - 0.5) * px
-        y = (f("Y", i) - 0.5) * px
+        x = (f("X", i) - _SMITE_CORNER) * px
+        y = (f("Y", i) - _SMITE_CORNER) * px
         σ_x = f("X_SE", i) * px
         σ_y = f("Y_SE", i) * px
         kw = (frame=Int(cols["FrameNum"][i]), dataset=Int(cols["DatasetNum"][i]),
@@ -299,12 +305,17 @@ _is_ndims3(v) = _smite_length(v) == 1 && first(v) isa Number && first(v) == 3
 
 Load a 2D SMITE SMD into a [`SmiteSMLD`](@ref) of `Emitter2DFit{Float64}`.
 
-SMITE stores `X`, `Y`, `X_SE` and `Y_SE` in pixels, with (1, 1) the center of the top-left pixel.
-They load in µm from the camera's corner: `x = (X - 0.5) * PixelSize`,
+SMITE stores `X`, `Y`, `X_SE` and `Y_SE` in pixels, with (1, 1) the camera's corner and (1.5, 1.5)
+the center of the top-left pixel.
+They load in µm from the camera's corner: `x = (X - 1) * PixelSize`,
 `σ_x = X_SE * PixelSize`. The camera is an `IdealCamera` of `XSize` by `YSize` pixels:
 `IdealCamera{Float32}` for a MATLAB single `PixelSize`, otherwise `IdealCamera{Float64}`. How
 the loaders treat empty and per-dataset fields, and what is kept in the metadata, is on the
 [SMITE files](@ref) page.
+
+For a recording the MATLAB software wrote, `x` and `y` are exchanged relative to the images
+[`load_mic_h5`](@ref) returns, which SMITE fitted unturned: see
+[Positions on a recording's images](@ref).
 
 # Arguments
 - `smd::SmiteSMD`: the file and variable to load.

@@ -109,7 +109,7 @@ function _legacy_compare(smld)
         end
         new = matread(joinpath(dir, "new.mat"))["SMD"]
         px = smld.camera.pixel_edges_x[2] - smld.camera.pixel_edges_x[1]
-        pixels = Dict("X" => v -> v ./ px .+ 0.5, "Y" => v -> v ./ px .+ 0.5,
+        pixels = Dict("X" => v -> v ./ px .+ 1, "Y" => v -> v ./ px .+ 1,
                       "X_SE" => v -> v ./ px, "Y_SE" => v -> v ./ px)
         same(k) = !haskey(pixels, k) ? isequal(new[k], old[k]) :
                   size(new[k]) == size(old[k]) && (isempty(old[k]) || new[k] ≈ pixels[k](old[k]))
@@ -169,7 +169,7 @@ end
             # 0.7.0 saved mixed data without Z; it still does, and now says so.
             @test_logs (:warn, r"mixed 2D/3D") save_smite(mixed, dir, "mixed.mat")
             smd = matread(joinpath(dir, "mixed.mat"))["SMD"]
-            @test vec(smd["X"]) ≈ [10.5, 10.5]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 10.5
+            @test vec(smd["X"]) ≈ [11.0, 11.0]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 11
             @test !haskey(smd, "Z")
             @test !haskey(smd, "Z_SE")
             @test_logs save_smite(empty_s, dir, "empty.mat")
@@ -257,7 +257,7 @@ end
             sf = SmiteSMLD{Float64,ForeignZNoSigmaZ{Float64}}([fz, fz], cam, 1, 1, Dict{String,Any}())
             @test_logs (:warn, r"3D emitters") save_smite(sf, dir, "fz.mat")
             smd = matread(joinpath(dir, "fz.mat"))["SMD"]
-            @test vec(smd["X"]) ≈ [10.5, 10.5]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 10.5
+            @test vec(smd["X"]) ≈ [11.0, 11.0]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 11
             @test !haskey(smd, "Z")
             @test !haskey(smd, "Z_SE")
             # Mixed with 3D fits, or empty, it still saves as in 0.7.0: no Z.
@@ -275,7 +275,7 @@ end
             sh = SmiteSMLD{Float64,HiddenZLoc{Float64}}([hz, hz], cam, 1, 1, Dict{String,Any}())
             @test_logs save_smite(sh, dir, "hz.mat")
             smd = matread(joinpath(dir, "hz.mat"))["SMD"]
-            @test vec(smd["X"]) ≈ [10.5, 10.5]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 10.5
+            @test vec(smd["X"]) ≈ [11.0, 11.0]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 11
             @test !haskey(smd, "Z")
             @test !haskey(smd, "Z_SE")
         end
@@ -803,7 +803,7 @@ end
         cam32 = IdealCamera(1:64, 1:64, 0.125f0)
         x = 1 + 2.0^-25
         save_smite(AnyCountSMLD([_anyloc(x=x)], cam32, 1, 1, Dict{String,Any}()), dir, "exact.mat")
-        @test matread(joinpath(dir, "exact.mat"))["SMD"]["X"] === 8.500000238418579
+        @test matread(joinpath(dir, "exact.mat"))["SMD"]["X"] === 9.000000238418579
         @test load_smite_2d(SmiteSMD(dir, "exact.mat")).emitters[1].x === x
         # A finite position whose pixel coordinate a single cannot hold is an ArgumentError
         e32 = Emitter2DFit{Float32}(floatmax(Float32), 1.0f0, 1000.0f0, 10.0f0, 0.01f0, 0.01f0, 50.0f0, 2.0f0)
@@ -837,7 +837,7 @@ end
         e8 = Emitter2DFit{Float64}(-50.0, 0.5, 1000.0, 10.0, 0.01, 0.01, 50.0, 2.0)
         @test_logs (:warn, r"first pixel edge is at") save_smite(SMLMCore.BasicSMLD([e8], int8, 1, 1), dir, "int8.mat")
         smd = matread(joinpath(dir, "int8.mat"))["SMD"]
-        @test smd["XSize"] == 200 && smd["YSize"] == 1 && smd["PixelSize"] === 1.0 && smd["X"] === 50.5
+        @test smd["XSize"] == 200 && smd["YSize"] == 1 && smd["PixelSize"] === 1.0 && smd["X"] === 51.0
         # A Float64 camera away from 0 keeps its pitch as one Float64 subtraction gives it
         cam64 = IdealCamera([10000.0, 10000.1], [10000.0, 10000.1])
         @test_logs (:warn, r"first pixel edge") save_smite(SMLMCore.BasicSMLD([em], cam64, 1, 1), dir, "p64.mat")

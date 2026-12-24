@@ -16,6 +16,18 @@ Changed:
 
 Fixed:
 
+- Positions from SMITE files, and the positions `save_smite` writes, were half a pixel off in `x` and
+  in `y`. SMITE's fit puts the camera's corner at (1, 1) and the center of the first pixel at
+  (1.5, 1.5); 0.1.0 and 0.1.1 took (1, 1) as the center of the first pixel. The loaders now give
+  `x = (X - 1) * PixelSize`, half a pixel less than before, and `save_smite` writes
+  `X = (x - x_edge) / pixel_size + 1`, half a pixel more. Distances between localizations, the
+  uncertainties and a save followed by a load do not change; positions on camera images do. A file
+  0.1.0 or 0.1.1 saved from localizations made in Julia now loads half a pixel smaller than it was
+  saved: save it again from its source. Checked against SMITE's own compiled fit on spots at known
+  places, and on real recordings with their SMITE results.
+- Documentation: for a recording the MATLAB software wrote, `x` and `y` of SMITE's results are
+  exchanged relative to the images `load_mic_h5` returns; the guide now says so and how to look a
+  localization up in the images ([SMITE files](docs/src/guide/smite.md)).
 - `smart_h5_to_array` with a `max_frames` below 1 returns an empty `(ny, nx, 0)` stack of the
   file's element type without reading, as 0.1.1 said it does; with HDF5.jl 0.16.10 the read of no
   frames failed.

@@ -409,6 +409,8 @@ the selected frames is an error, and a file without `Channel01/Zposition001` is 
 - Only `Channel01/Zposition001` is read.
 - A block that holds no images is skipped with a warning.
 - The pixel size is not read.
+- SMITE's positions of a recording the MATLAB software wrote have `x` and `y` exchanged relative
+  to these images.
 - Without `frame_range`, `max_frames` or `max_blocks`, the whole file is read into memory.
 
 See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.

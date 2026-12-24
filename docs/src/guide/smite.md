@@ -12,19 +12,53 @@ SMITE and SMLMCore place positions differently:
 
 | | SMITE's SMD | SMLMCore |
 |---|---|---|
-| `X`, `Y` | pixels; (1, 1) is the center of the top-left pixel | µm from the camera's corner |
+| `X`, `Y` | pixels; (1, 1) is the camera's corner, (1.5, 1.5) the center of the top-left pixel | µm from the camera's corner |
 | `X_SE`, `Y_SE` | pixels | µm |
 | `Z`, `Z_SE` | µm | µm |
 | `Photons` | photons | photons |
 | `Bg` | photons per pixel | photons per pixel |
 
-Loading converts `x = (X - 0.5) * PixelSize` and `σ_x = X_SE * PixelSize` (the same for `y`);
+Loading converts `x = (X - 1) * PixelSize` and `σ_x = X_SE * PixelSize` (the same for `y`);
 saving converts back. The camera is an `IdealCamera` of `XSize` by `YSize` pixels of
-`PixelSize` µm, so the center of SMITE's pixel (1, 1) is the center of the camera's first
-pixel. `X` is the column and `Y` the row in both. Other SMD fields stay in SMITE's units in the
+`PixelSize` µm.
+
+The origin is the one of SMITE's fit: it integrates the spot over pixel `ii` from `ii` to `ii + 1`,
+so a position in a fit box counts from the box's edge, and SMITE adds the box's first pixel, counted
+from 1. A spot on the center of the image's pixel (row 20, column 30) has `Y = 20.5`, `X = 30.5`.
+SMITE's simulator draws by the same rule. SMITE's own guide says that (1, 1) is a pixel's center;
+its fits do not follow that. SMLMio 0.1.0 and 0.1.1 did (`x = (X - 0.5) * PixelSize`), so their
+positions from a SMITE file are half a pixel larger in `x` and `y` than they should be.
+
+Files `save_smite` wrote with 0.1.0 or 0.1.1 follow the old rule. For localizations loaded from
+SMITE and saved again the file holds SMITE's own `X` and `Y`, and it loads right. For
+localizations made in Julia the file holds `X` and `Y` half a pixel too small, and they now load
+half a pixel smaller than they were saved; nothing in the file tells the two apart. Save such data
+again from its source.
+
+`X` is the column and `Y` the row of the array SMITE fitted, which is not always the array SMLMio's
+readers return: see [Positions on a recording's images](@ref). SMITE's frame connection sums
+`Photons` and `Bg` over the frames it joins. Other SMD fields stay in SMITE's units in the
 metadata (`PSFSigma` and `DriftX` are in pixels). SMLMCore's
 [conventions](https://JuliaSMLM.github.io/SMLMCore.jl/stable/guide/conventions/) describe its
 side.
+
+## Positions on a recording's images
+
+SMITE fits the frames of a MIC file as the file stores them, `Y` along the first dimension and `X`
+along the second. [`load_mic_h5`](@ref) returns every image as `[y, x]`, so it turns frames stored
+`[x, y]`, as MATLAB wrote them ([Image layout](@ref)). For such a recording, `x` and `y` of the
+localizations `load_smite_2d` returns are therefore exchanged relative to the images
+`load_mic_h5` returns, and so are `XSize` and `YSize`. The results file does not say how its
+recording was stored, so nothing warns, and square images hide it. The pixel under localization
+`e`, with `px = smld.metadata["pixel_size"]` and `k` its frame in `images`, is
+
+| the recording stores | written by | pixel of `e` |
+|---|---|---|
+| `[x, y]` | the MATLAB software | `images[ceil(Int, e.x / px), ceil(Int, e.y / px), k]` |
+| `[y, x]` | the SeqSR PC's Julia package | `images[ceil(Int, e.y / px), ceil(Int, e.x / px), k]` |
+
+`X` and `Y` have SMITE's drift correction in them; `metadata["DriftX"]` and `metadata["DriftY"]`
+(pixels, frame by dataset) added to them give the place in the raw frame.
 
 ## Loading
 
@@ -221,6 +255,10 @@ replaced). It contains:
   and a tuple is written as the array it holds. Recent MAT versions read a MATLAB struct array
   or object as their own types (`MatlabStructArray`, `MatlabClassObject`), which are written as
   they are; one holding an unfilled cell element cannot be saved.
+- `DriftX`, `DriftY` and `DriftZ` as the metadata holds them. SMITE has one row per frame and one
+  column per dataset; when a loaded file's drift does not have the saved `n_frames` and `n_datasets`
+  (after `merge_smld` of two files, whose result keeps the first file's metadata), `save_smite`
+  warns. It cannot see a drift of the right size that belongs to only some of the localizations.
 - SMITE's per-localization fields a loader kept, for the saved emitters' rows, so after a filter
   `PValue` still belongs to its localization. Each keeps its MATLAB class (SMITE's `IndSMD` is
   a cell, `ThreshFlag` uint32), except `Z` and `Z_SE`, which `load_smite_2d` keeps from a 3D
@@ -255,10 +293,6 @@ replaced). It contains:
   row, often one per dataset: `PValue`, `ThreshFlag`, `XBoxCorner`, ... in some older files; or
   it was added after loading) as it is, unless the saved localizations are as many as its
   values: then a load would take it for one value per localization, and it is dropped with a
-- `DriftX`, `DriftY` and `DriftZ` as the metadata holds them. SMITE has one row per frame and one
-  column per dataset; when a loaded file's drift does not have the saved `n_frames` and `n_datasets`
-  (after `merge_smld` of two files, whose result keeps the first file's metadata), `save_smite`
-  warns. It cannot see a drift of the right size that belongs to only some of the localizations.
   warning. To save such a field by row, list it there with one value per file row. This applies
   to data loaded from SMITE; metadata on other data is written as given.
 - `Photons_SE`, `Bg_SE`, `DatasetNum` and `ConnectID` from the emitters' current values
@@ -279,11 +313,11 @@ the counts come back exactly when they fit Julia's native `Int` (always on 64-bi
 32-bit Julia a value above 2^31 - 1 or below -2^31, which `save_smite` can write, cannot be loaded). The other
 values come back up to the precision the file stores: single when every value of the column is
 `Float32` (and a `Float32` camera's pixel size), otherwise double. Positions go through SMITE's
-pixels, `X = (x - x_edge) / pixel_size + 0.5`, and come back rounded to the nearest value the
+pixels, `X = (x - x_edge) / pixel_size + 1`, and come back rounded to the nearest value the
 file holds for `X`, so a position closer to such a value than the stored precision resolves
 comes back as that value: with 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is
-stored as `X = 0.5f0`, the camera's corner (x = 0), and loads as 0; the first pixel's center is
-`X = 1`, x = 0.05 µm. It does not give back:
+stored as `X = 1.0f0`, the camera's corner (x = 0), and loads as 0; the first pixel's center is
+`X = 1.5`, x = 0.05 µm. It does not give back:
 
 - `σ_xy`, and in 3D `σ_xz` and `σ_yz`: SMITE has no covariance fields; they load as 0.
 - `id`: it loads as the row in the new file.
