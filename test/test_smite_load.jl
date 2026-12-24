@@ -670,6 +670,19 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             # SMITE treats an empty ConnectID (no frame connection) differently from zeros.
             s = smite_smd(3); s["ConnectID"] = zeros(UInt32, 0, 0)
             s["NDatasets"] = 2.0; s["Photons_SE"] = col(Float32[31, 32])
+    @testset "save_smite says when the drift is not the saved data's" begin
+        mktempdir() do dir
+            a = load_smite_2d(write_smd(dir, "a.mat", merge(smite_smd(2),
+                Dict("NFrames" => 5.0, "DriftX" => fill(0.1, 5, 1), "DriftY" => fill(0.2, 5, 1)))))
+            @test_logs save_smite(a, dir, "same.mat")
+            # Joined, the data have two datasets and the drift of the first file only
+            joined = quiet(() -> SMLMCore.merge_smld(a, a; adjust_datasets=true))
+            @test joined.n_datasets == 2
+            said = r"DriftX, DriftY written as loaded, of size \(5, 1\), but the data have 5 frames and 2 datasets"
+            @test_logs (:warn, said) match_mode=:any save_smite(joined, dir, "joined.mat")
+        end
+    end
+
             a = quiet(() -> load_smite_2d(write_smd(dir, "a.mat", s)))
             save_smite(a, dir, "b.mat")
             saved = matread(joinpath(dir, "b.mat"))["SMD"]

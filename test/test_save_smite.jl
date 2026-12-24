@@ -941,6 +941,20 @@ end
     end
 end
 
+@testset "strings of different lengths come back as they were" begin
+    mktempdir() do dir
+        e = Emitter2DFit{Float64}(1.0, 1.0, 1000.0, 10.0, 0.01, 0.01, 50.0, 2.0)
+        md = Dict{String,Any}("names" => ["a", "bcd", ""], "same" => ["ab", "cd"], "parts" => split("x,yz", ","),
+                              "part" => split("x,yz", ",")[2], "nested" => Dict{String,Any}("names" => ["µ", "nm "]))
+        save_smite(SMLMCore.BasicSMLD([e], IdealCamera(1:8, 1:8, 0.1), 1, 1, md), dir, "s.mat")
+        back = load_smite_2d(SmiteSMD(dir, "s.mat")).metadata
+        @test back["names"][1:2] == ["a", "bcd"] && isempty(back["names"][3])
+        @test back["same"] == ["ab", "cd"]
+        @test back["parts"] == ["x", "yz"] && back["part"] == "yz"
+        @test back["nested"]["names"] == ["µ", "nm "]
+    end
+end
+
 @testset "save_smite keeps the MATLAB class of other metadata" begin
     mktempdir() do dir
         e = Emitter2DFit{Float64}(1.0, 1.5, 1000.0, 10.0, 0.01, 0.01, 50.0, 2.0)

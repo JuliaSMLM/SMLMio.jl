@@ -269,6 +269,15 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
         "row, and with as many values as saved localizations a load would take them for one value per " *
         "localization; list a field there, with one value per file row, to save it by row")
     ndims3_from_md && (s["NDims"] = 3.0)
+    # SMITE's drift has one row per frame and one column per dataset. A join of loaded files keeps the
+    # first file's metadata, so its drift is not the saved data's; said, since the field is written.
+    drifts = !loaded ? String[] : filter(["DriftX", "DriftY", "DriftZ"]) do k
+        v = get(md, k, nothing)
+        v isa AbstractArray && !isempty(v) && size(v) != (smld.n_frames, smld.n_datasets)
+    end
+    isempty(drifts) || @warn("save_smite: $(join(drifts, ", ")) written as loaded, of size $(size(md[drifts[1]])), " *
+        "but the data have $(smld.n_frames) frames and $(smld.n_datasets) datasets (data joined from several files " *
+        "keep the first file's drift)")
     
     # Every key is checked first, so one error names them all
     _check_mat_keys(s)
@@ -442,7 +451,13 @@ _collect_bad_keys!(bad, path, _) = nothing
 # keeping their MATLAB class; MAT cannot write one holding an unfilled cell element.
 _mat_writable(v::AbstractArray{Union{}}) = zeros(size(v))
 function _mat_writable(v::AbstractArray)
-    eltype(v) <: Union{Number,AbstractString} && return v
+    eltype(v) <: Number && return v
+    if eltype(v) <: AbstractString
+        # MAT writes a vector of strings as a char array, whose rows have one length, padded with
+        # blanks: strings of different lengths go into a cell, which keeps each as it is
+        w = eltype(v) === String ? v : String.(v)
+        return w isa AbstractVector && !allequal(length.(w)) ? Vector{Any}(w) : w
+    end
     out = v
     for i in eachindex(v)
         isassigned(v, i) || continue
@@ -458,6 +473,7 @@ function _mat_writable(v::AbstractArray)
     return out
 end
 _mat_writable(v::Tuple) = _mat_writable(collect(v))
+_mat_writable(v::AbstractString) = String(v)    # MAT refuses a SubString
 function _mat_writable(v::Dict)
     out = v
     for (k, x) in v

@@ -24,6 +24,14 @@ Fixed:
   `ArgumentError` naming the file, the image size and the pixel size, from the loaders and from
   `save_smite`. SMLMCore 0.1.1's `IdealCamera` throws an `InexactError` for such edges itself,
   which reached the caller.
+- MIC data blocks are read in the order of their numbers. They were sorted as text, so in a file with
+  `Data9999` and `Data10000`, or with numbers without leading zeros, blocks came in the wrong order
+  without a warning.
+- `save_smite` writes a vector of strings of different lengths in the metadata as a cell, so it comes
+  back as it was; it came back padded with blanks. A `SubString` (from `split`, say) is saved as a
+  string; it stopped the save.
+- `save_smite` warns when a loaded file's `DriftX`, `DriftY` or `DriftZ` does not have the saved
+  data's frames and datasets, as after `merge_smld` of two files, which keeps the first file's drift.
 
 ## 0.1.1 (2026-12-01)
 

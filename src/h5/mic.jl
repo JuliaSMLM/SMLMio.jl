@@ -33,10 +33,12 @@ function _mic_calibration_entry(f, path)
     end
 end
 
-# Sorted data block keys of a MIC file.
+# Data block keys of a MIC file in the order of their numbers: as text, Data10000 comes before
+# Data9999. A key without a number comes last.
 function _mic_data_keys(f)
     zpos = f["Channel01/Zposition001"]
-    return sort([k for k in keys(zpos) if startswith(k, "Data")])
+    number(k) = something(tryparse(Int, chopprefix(k, "Data")), typemax(Int))
+    return sort([k for k in keys(zpos) if startswith(k, "Data")]; by = k -> (number(k), k))
 end
 
 # Validate the layout tag of every block (an unknown tag throws ArgumentError). Blocks
@@ -351,7 +353,7 @@ Read one data block of a MIC file as `[y, x]` then frame.
 # Arguments
 - `filepath`: path to the MIC file
 - `block_num`: the block, `1:n_blocks` of [`load_mic_h5_info`](@ref), counting every block in
-  sorted order (not an entry of `dataset_indices` of [`load_mic_h5`](@ref))
+  the order of their numbers (not an entry of `dataset_indices` of [`load_mic_h5`](@ref))
 
 # Returns
 `(ny, nx, frames)` as `Float32`; a block stored as a 2-D dataset is a `Matrix{Float32}`

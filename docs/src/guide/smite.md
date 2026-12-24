@@ -85,8 +85,9 @@ What the loaders do with fields SMITE leaves empty or writes in another shape:
   in 3D) must hold one value per localization; otherwise the loader throws and names the field.
   `FrameNum`, `DatasetNum` and `ConnectID` must hold whole numbers in `Int`'s range, or the
   loader throws and names the field.
-- **No localizations.** SMITE leaves `XSize` and `YSize` empty in a result without
-  localizations, so no camera can be built and the loader throws, naming the missing image size.
+- **No localizations.** SMITE leaves `PixelSize`, `XSize` and `YSize` empty in a result without
+  localizations, so no camera can be built and the loader throws, naming the missing pixel size or,
+  when `pixel_size` is passed, the missing image size.
 - **One value each.** SMITE's `catSMD` stores a list for a field that differs between the
   datasets it joins, such as `NFrames` when they differ in length. The loaders throw for a
   `PixelSize`, `XSize`, `YSize`, `NFrames` or `NDatasets` of several values, saying how many the
@@ -213,8 +214,9 @@ replaced). It contains:
   each a MATLAB name. Otherwise `save_smite` throws an `ArgumentError` naming every offending
   key, before it writes anything. Each entry keeps its MATLAB class: a cell stays a cell (one
   of structs too), an array of Dicts stays an array of Dicts (which MAT 0.13 writes as a struct
-  array and MAT 0.10 as a cell), and a MATLAB object read by MAT keeps its class. Two things MAT
-  cannot write are changed: an unfilled cell element, which MAT reads as
+  array and MAT 0.10 as a cell), and a MATLAB object read by MAT keeps its class. A vector of
+  strings of different lengths is written as a cell, since a MATLAB char array would pad them with
+  blanks. Two things MAT cannot write are changed: an unfilled cell element, which MAT reads as
   an empty array it cannot write, is written as an empty double array, in a cell or a struct;
   and a tuple is written as the array it holds. Recent MAT versions read a MATLAB struct array
   or object as their own types (`MatlabStructArray`, `MatlabClassObject`), which are written as
@@ -253,6 +255,10 @@ replaced). It contains:
   row, often one per dataset: `PValue`, `ThreshFlag`, `XBoxCorner`, ... in some older files; or
   it was added after loading) as it is, unless the saved localizations are as many as its
   values: then a load would take it for one value per localization, and it is dropped with a
+- `DriftX`, `DriftY` and `DriftZ` as the metadata holds them. SMITE has one row per frame and one
+  column per dataset; when a loaded file's drift does not have the saved `n_frames` and `n_datasets`
+  (after `merge_smld` of two files, whose result keeps the first file's metadata), `save_smite`
+  warns. It cannot see a drift of the right size that belongs to only some of the localizations.
   warning. To save such a field by row, list it there with one value per file row. This applies
   to data loaded from SMITE; metadata on other data is written as given.
 - `Photons_SE`, `Bg_SE`, `DatasetNum` and `ConnectID` from the emitters' current values
