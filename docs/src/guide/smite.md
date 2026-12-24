@@ -29,11 +29,12 @@ SMITE's simulator draws by the same rule. SMITE's own guide says that (1, 1) is 
 its fits do not follow that. SMLMio 0.1.0 and 0.1.1 did (`x = (X - 0.5) * PixelSize`), so their
 positions from a SMITE file are half a pixel larger in `x` and `y` than they should be.
 
-Files `save_smite` wrote with 0.1.0 or 0.1.1 follow the old rule. For localizations loaded from
-SMITE and saved again the file holds SMITE's own `X` and `Y`, and it loads right. For
-localizations made in Julia the file holds `X` and `Y` half a pixel too small, and they now load
-half a pixel smaller than they were saved; nothing in the file tells the two apart. Save such data
-again from its source.
+Files `save_smite` wrote with 0.1.0 or 0.1.1 follow the old rule. Localizations loaded from SMITE
+and saved again kept SMITE's own `X` and `Y`, and load right. Localizations made in Julia now load
+half a pixel smaller in `x` and `y` than they were saved: add half of `metadata["pixel_size"]` to
+both, or save them again from their source. The loaders warn for a file that has none of the fields
+SMITE writes (`DriftX`, `PSFSigma`, `ThreshFlag`) and no `SMLMio` variable, which `save_smite` now
+writes beside the `SMD`; an SMD built by hand with few fields gets that warning too.
 
 `X` is the column and `Y` the row of the array SMITE fitted, which is not always the array SMLMio's
 readers return: see [Positions on a recording's images](@ref). SMITE's frame connection sums
@@ -49,16 +50,27 @@ along the second. [`load_mic_h5`](@ref) returns every image as `[y, x]`, so it t
 `[x, y]`, as MATLAB wrote them ([Image layout](@ref)). For such a recording, `x` and `y` of the
 localizations `load_smite_2d` returns are therefore exchanged relative to the images
 `load_mic_h5` returns, and so are `XSize` and `YSize`. The results file does not say how its
-recording was stored, so nothing warns, and square images hide it. The pixel under localization
-`e`, with `px = smld.metadata["pixel_size"]` and `k` its frame in `images`, is
+recording was stored, so nothing warns, and square images hide it.
 
-| the recording stores | written by | pixel of `e` |
-|---|---|---|
-| `[x, y]` | the MATLAB software | `images[ceil(Int, e.x / px), ceil(Int, e.y / px), k]` |
-| `[y, x]` | the SeqSR PC's Julia package | `images[ceil(Int, e.y / px), ceil(Int, e.x / px), k]` |
+Two more settings move a position. SMITE's drift correction, on by default, subtracts `DriftX` and
+`DriftY` (pixels, one row per frame, one column per dataset; empty when it was off). And when
+`SMF.Data.DataROI` is set, SMITE fits only that region, and positions count from the region's first
+row and column; the `SMF` is in SMITE's results file, but SMLMio does not read it. The pixel under a
+localization `e` is then:
 
-`X` and `Y` have SMITE's drift correction in them; `metadata["DriftX"]` and `metadata["DriftY"]`
-(pixels, frame by dataset) added to them give the place in the raw frame.
+```julia
+images, dataset_indices = load_mic_h5("path/to/mic_data.h5")
+px, DriftX, DriftY = (smld.metadata[key] for key in ("pixel_size", "DriftX", "DriftY"))
+row1, column1 = 1, 1            # SMF.Data.DataROI(1:2), when SMITE fitted a region
+
+X = e.x / px + (isempty(DriftX) ? 0 : DriftX[e.frame, e.dataset])
+Y = e.y / px + (isempty(DriftY) ? 0 : DriftY[e.frame, e.dataset])
+i, j = ceil(Int, Y) + row1 - 1, ceil(Int, X) + column1 - 1     # as the file stores the frame
+k = findfirst(==(e.dataset), dataset_indices) + e.frame - 1    # when SMITE fitted every block
+
+images[i, j, k]                 # frames stored [y, x]: the SeqSR PC's Julia package
+images[j, i, k]                 # frames stored [x, y]: the MATLAB software
+```
 
 ## Loading
 
@@ -119,9 +131,8 @@ What the loaders do with fields SMITE leaves empty or writes in another shape:
   in 3D) must hold one value per localization; otherwise the loader throws and names the field.
   `FrameNum`, `DatasetNum` and `ConnectID` must hold whole numbers in `Int`'s range, or the
   loader throws and names the field.
-- **No localizations.** SMITE leaves `PixelSize`, `XSize` and `YSize` empty in a result without
-  localizations, so no camera can be built and the loader throws, naming the missing pixel size or,
-  when `pixel_size` is passed, the missing image size.
+- **No localizations.** SMITE leaves `XSize` and `YSize` empty in a result without
+  localizations, so no camera can be built and the loader throws, naming the missing image size.
 - **One value each.** SMITE's `catSMD` stores a list for a field that differs between the
   datasets it joins, such as `NFrames` when they differ in length. The loaders throw for a
   `PixelSize`, `XSize`, `YSize`, `NFrames` or `NDatasets` of several values, saying how many the
@@ -184,7 +195,8 @@ failed rename is an `ErrorException` from `save_smite` that names the kept file 
 system's error (below).
 
 The file holds an `SMD` variable in SMITE's layout (MATLAB v7.3), which the loaders read. It
-holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file.
+holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file. A
+second variable, `SMLMio`, holds the version of SMLMio that wrote the file.
 The file is written in full to a new file in the same folder (named like `jl_XXXXXX`, created
 as any new file there is; the folder needs room for it beside the old file) and then renamed over
 the target, so the name holds the old file or the whole new one, never a partial one. A save
@@ -248,7 +260,7 @@ replaced). It contains:
   each a MATLAB name. Otherwise `save_smite` throws an `ArgumentError` naming every offending
   key, before it writes anything. Each entry keeps its MATLAB class: a cell stays a cell (one
   of structs too), an array of Dicts stays an array of Dicts (which MAT 0.13 writes as a struct
-  array and MAT 0.10 as a cell), and a MATLAB object read by MAT keeps its class. A vector of
+  array and MAT 0.10 as a cell), and a MATLAB object read by MAT keeps its class. An array of
   strings of different lengths is written as a cell, since a MATLAB char array would pad them with
   blanks. Two things MAT cannot write are changed: an unfilled cell element, which MAT reads as
   an empty array it cannot write, is written as an empty double array, in a cell or a struct;

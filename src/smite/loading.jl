@@ -102,6 +102,9 @@ end
 # from 1. Its simulator (gaussBlobImage.m) draws by the same rule.
 const _SMITE_CORNER = 1
 
+# The variable save_smite writes beside SMD, with SMLMio's version: such a file counts from that corner.
+const _SMLMIO_MARK = "SMLMio"
+
 # Per-localization fields every SMITE fit writes; a file without one of them cannot be loaded.
 const _SMITE_REQUIRED = ["X", "Y", "Photons", "Bg", "X_SE", "Y_SE", "FrameNum"]
 const _SMITE_REQUIRED_3D = ["Z", "Z_SE"]
@@ -126,10 +129,10 @@ const _SMITE_STACKABLE = ("XBoxCorner", "YBoxCorner", "X", "Y", "Z", "X_SE", "Y_
 function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
     p = joinpath(smd.filepath, smd.filename)
     # The do form closes the file on any error
-    s = matopen(p) do file
+    s, marked = matopen(p) do file
         smd.varname in keys(file) ||
             throw(ArgumentError("$(smd.filename) has no variable $(smd.varname) (it has $(join(sort(collect(keys(file))), ", ")))"))
-        read(file, smd.varname)
+        read(file, smd.varname), _SMLMIO_MARK in keys(file)
     end
     s isa AbstractDict || throw(ArgumentError("$(smd.filename): $(smd.varname) is not a structure"))
     _smite_empty_text!(s)
@@ -137,6 +140,11 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
 
     haskey(s, "X") || throw(ArgumentError("$where has no X field"))
     n = _smite_length(s["X"])
+    # 0.1.0 and 0.1.1 wrote positions made in Julia half a pixel too small, and no mark. SMITE's own
+    # files hold every field of its createSMD, and keep them through a load and a save.
+    marked || any(k -> haskey(s, k), ("DriftX", "PSFSigma", "ThreshFlag")) || @warn("$where has none of the " *
+        "fields SMITE writes. If SMLMio 0.1.0 or 0.1.1 saved it, x and y load half a pixel too small: add half " *
+        "of metadata[\"pixel_size\"] to both, or save it again from its source")
 
     # Per-localization columns
     cols = Dict{String,Vector}()

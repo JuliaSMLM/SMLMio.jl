@@ -114,6 +114,62 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
         end
     end
 
+    @testset "the guide's way from a localization to its pixel" begin
+        # One spot per frame in two blocks of three frames, fitted by SMITE in a region that starts at
+        # row 5, column 9, then drift corrected: X and Y count from the region, less the drift.
+        ny, nx, px, row1, column1 = 31, 45, 0.1, 5, 9
+        spots = [(20, 30), (12, 17), (9, 40), (25, 22), (14, 33), (27, 11)]     # row, column as stored
+        drift = [0.0 3.4; 1.7 -2.3; -1.2 4.1]                                   # frame by dataset
+        stored = [zeros(UInt16, ny, nx, 3) for _ in 1:2]
+        s = smite_smd(6; pixel_size=px, xsize=30.0, ysize=25.0)
+        frame, dataset = repeat(1:3, 2), repeat(1:2; inner=3)
+        for (n, (r, c)) in enumerate(spots)
+            stored[dataset[n]][r, c, frame[n]] = 100 + n
+            s["Y"][n] = r + 0.5 - (row1 - 1) - 2drift[frame[n], dataset[n]]
+            s["X"][n] = c + 0.5 - (column1 - 1) - drift[frame[n], dataset[n]]
+        end
+        merge!(s, Dict("FrameNum" => col(Float64.(frame)), "DatasetNum" => col(Float64.(dataset)), "NFrames" => 3.0,
+                       "NDatasets" => 2.0, "DriftX" => drift, "DriftY" => 2drift))
+        mktempdir() do dir
+            smld = load_smite_2d(write_smd(dir, "region.mat", s))
+            for tag in ("y,x,frame", nothing)
+                raw = joinpath(dir, "region-$(tag === nothing).h5")
+                HDF5.h5open(raw, "w") do f
+                    for d in 1:2
+                        name = "Channel01/Zposition001/Data000$d"
+                        f[name] = stored[d]
+                        tag === nothing || (HDF5.attrs(f[name])["dimension_order"] = tag)
+                    end
+                end
+                images, dataset_indices = load_mic_h5(raw)
+                px, DriftX, DriftY = (smld.metadata[key] for key in ("pixel_size", "DriftX", "DriftY"))
+                found = map(smld.emitters) do e
+                    X = e.x / px + (isempty(DriftX) ? 0 : DriftX[e.frame, e.dataset])
+                    Y = e.y / px + (isempty(DriftY) ? 0 : DriftY[e.frame, e.dataset])
+                    i, j = ceil(Int, Y) + row1 - 1, ceil(Int, X) + column1 - 1
+                    k = findfirst(==(e.dataset), dataset_indices) + e.frame - 1
+                    tag === nothing ? images[j, i, k] : images[i, j, k]
+                end
+                @test found == 100 .+ (1:6)
+            end
+        end
+    end
+
+    @testset "a file that may follow the old position rule is named" begin
+        mktempdir() do dir
+            # As 0.1.0 and 0.1.1 wrote data made in Julia: none of SMITE's own fields, and no mark
+            s = filter(kv -> !(first(kv) in ("PSFSigma", "ThreshFlag", "DriftX", "DriftY")), smite_smd(2))
+            old = r"none of the fields SMITE writes. If SMLMio 0.1.0 or 0.1.1 saved it, x and y load half a pixel too small"
+            @test_logs (:warn, old) load_smite_2d(write_smd(dir, "old.mat", s))
+            # SMITE's file, and what save_smite writes from Julia data, load without it
+            @test_logs load_smite_2d(write_smd(dir, "smite.mat", smite_smd(2)))
+            fresh = BasicSMLD([Emitter2DFit{Float64}(1.0, 2.0, 1000.0, 5.0, 0.02, 0.03, 30.0, 0.5)], IdealCamera(1:64, 1:64, 0.1), 1, 1)
+            save_smite(fresh, dir, "fresh.mat")
+            @test_logs load_smite_2d(SmiteSMD(dir, "fresh.mat"))
+            @test matread(joinpath(dir, "fresh.mat"))["SMLMio"] == string(pkgversion(SMLMio))
+        end
+    end
+
     @testset "fields without one value per localization" begin
         mktempdir() do dir
             # Older SMITE versions wrote Photons_SE and Bg_SE with one value per dataset:
@@ -678,8 +734,11 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             # Joined, the data have two datasets and the drift of the first file only
             joined = quiet(() -> SMLMCore.merge_smld(a, a; adjust_datasets=true))
             @test joined.n_datasets == 2
-            said = r"DriftX, DriftY written as loaded, of size \(5, 1\), but the data have 5 frames and 2 datasets"
+            said = r"DriftX \(5 × 1\), DriftY \(5 × 1\) written as loaded, but the data have 5 frames and 2 datasets"
             @test_logs (:warn, said) match_mode=:any save_smite(joined, dir, "joined.mat")
+            # A frame count of 0 is unknown, so there is nothing to compare with
+            unknown = SmiteSMLD{Float64,Emitter2DFit{Float64}}(a.emitters, a.camera, 0, 1, a.metadata)
+            @test_logs save_smite(unknown, dir, "unknown.mat")
         end
     end
 

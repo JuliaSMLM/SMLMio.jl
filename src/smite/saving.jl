@@ -5,7 +5,8 @@ Save an SMLD as an `SMD` variable in a SMITE `.mat` file (MATLAB v7.3), which th
 
 Positions convert from µm to SMITE's pixels, (1, 1) the camera's corner:
 `X = (x - x_edge) / pixel_size + 1` and `X_SE = σ_x / pixel_size` (the same for `y`), with
-`x_edge` the camera's first pixel edge. `Z` and `Z_SE` are µm in both. The file holds no `SMF`.
+`x_edge` the camera's first pixel edge. `Z` and `Z_SE` are µm in both. The file holds no `SMF`; a
+second variable, `SMLMio`, holds SMLMio's version.
 Which fields are written, which are dropped and what a load gives back are on the
 [SMITE files](@ref) page.
 
@@ -271,13 +272,14 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
     ndims3_from_md && (s["NDims"] = 3.0)
     # SMITE's drift has one row per frame and one column per dataset. A join of loaded files keeps the
     # first file's metadata, so its drift is not the saved data's; said, since the field is written.
-    drifts = !loaded ? String[] : filter(["DriftX", "DriftY", "DriftZ"]) do k
+    # n_frames 0 means "unknown".
+    drifts = !loaded || smld.n_frames == 0 ? String[] : filter(["DriftX", "DriftY", "DriftZ"]) do k
         v = get(md, k, nothing)
-        v isa AbstractArray && !isempty(v) && size(v) != (smld.n_frames, smld.n_datasets)
+        v isa AbstractArray && !isempty(v) && (size(v, 1), size(v, 2)) != (smld.n_frames, smld.n_datasets)
     end
-    isempty(drifts) || @warn("save_smite: $(join(drifts, ", ")) written as loaded, of size $(size(md[drifts[1]])), " *
-        "but the data have $(smld.n_frames) frames and $(smld.n_datasets) datasets (data joined from several files " *
-        "keep the first file's drift)")
+    isempty(drifts) || @warn("save_smite: $(join(("$k ($(size(md[k], 1)) × $(size(md[k], 2)))" for k in drifts), ", ")) " *
+        "written as loaded, but the data have $(smld.n_frames) frames and $(smld.n_datasets) datasets, SMITE's rows " *
+        "and columns (data joined from several files, for one, keep the first file's drift)")
     
     # Every key is checked first, so one error names them all
     _check_mat_keys(s)
@@ -318,7 +320,7 @@ function _write_smd(target::String, s; rename=_rename, lookup=ispath)
     end
     tmp, mode = _new_beside(path)
     try
-        matwrite(tmp, Dict("SMD" => s))
+        matwrite(tmp, Dict("SMD" => s, _SMLMIO_MARK => string(pkgversion(@__MODULE__))))
         mode === nothing || chmod(tmp, mode)
     catch
         _best_effort(() -> rm(tmp; force=true))
@@ -453,10 +455,10 @@ _mat_writable(v::AbstractArray{Union{}}) = zeros(size(v))
 function _mat_writable(v::AbstractArray)
     eltype(v) <: Number && return v
     if eltype(v) <: AbstractString
-        # MAT writes a vector of strings as a char array, whose rows have one length, padded with
-        # blanks: strings of different lengths go into a cell, which keeps each as it is
+        # MAT writes an array of strings as a char array, whose rows have one length in UTF-16
+        # units, padded with blanks: strings of different lengths go into a cell, which keeps each
         w = eltype(v) === String ? v : String.(v)
-        return w isa AbstractVector && !allequal(length.(w)) ? Vector{Any}(w) : w
+        return allequal(length(transcode(UInt16, x)) for x in w) ? w : Array{Any}(w)
     end
     out = v
     for i in eachindex(v)

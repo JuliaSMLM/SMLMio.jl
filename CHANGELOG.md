@@ -23,7 +23,9 @@ Fixed:
   `X = (x - x_edge) / pixel_size + 1`, half a pixel more. Distances between localizations, the
   uncertainties and a save followed by a load do not change; positions on camera images do. A file
   0.1.0 or 0.1.1 saved from localizations made in Julia now loads half a pixel smaller than it was
-  saved: save it again from its source. Checked against SMITE's own compiled fit on spots at known
+  saved, with a warning: save it again from its source. A file this version saves loads half a pixel
+  larger with 0.1.0 and 0.1.1. `save_smite` now writes a second variable, `SMLMio`, with its version.
+  Checked against SMITE's own compiled fit on spots at known
   places, and on real recordings with their SMITE results.
 - Documentation: for a recording the MATLAB software wrote, `x` and `y` of SMITE's results are
   exchanged relative to the images `load_mic_h5` returns; the guide now says so and how to look a
@@ -39,8 +41,8 @@ Fixed:
 - MIC data blocks are read in the order of their numbers. They were sorted as text, so in a file with
   `Data9999` and `Data10000`, or with numbers without leading zeros, blocks came in the wrong order
   without a warning.
-- `save_smite` writes a vector of strings of different lengths in the metadata as a cell, so it comes
-  back as it was; it came back padded with blanks. A `SubString` (from `split`, say) is saved as a
+- `save_smite` writes an array of strings of different lengths in the metadata as a cell, so none is
+  padded; with MAT 0.12 and later they came back padded with blanks to one length. A `SubString` (from `split`, say) is saved as a
   string; it stopped the save.
 - `save_smite` warns when a loaded file's `DriftX`, `DriftY` or `DriftZ` does not have the saved
   data's frames and datasets, as after `merge_smld` of two files, which keeps the first file's drift.

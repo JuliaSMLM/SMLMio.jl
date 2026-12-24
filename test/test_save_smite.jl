@@ -945,14 +945,20 @@ end
     mktempdir() do dir
         e = Emitter2DFit{Float64}(1.0, 1.0, 1000.0, 10.0, 0.01, 0.01, 50.0, 2.0)
         md = Dict{String,Any}("names" => ["a", "bcd", ""], "same" => ["ab", "cd"], "parts" => split("x,yz", ","),
-                              "part" => split("x,yz", ",")[2], "nested" => Dict{String,Any}("names" => ["µ", "nm "]))
+                              "part" => split("x,yz", ",")[2], "nested" => Dict{String,Any}("names" => ["µ", "nm "]),
+                              "row" => ["ab" "cde"])
         save_smite(SMLMCore.BasicSMLD([e], IdealCamera(1:8, 1:8, 0.1), 1, 1, md), dir, "s.mat")
         back = load_smite_2d(SmiteSMD(dir, "s.mat")).metadata
-        @test back["names"][1:2] == ["a", "bcd"] && isempty(back["names"][3])
+        text(v) = string.(v)      # MAT 0.10 reads text of one letter as a Char
+        @test text(back["names"][1:2]) == ["a", "bcd"] && isempty(back["names"][3])
         @test back["same"] == ["ab", "cd"]
-        @test back["parts"] == ["x", "yz"] && back["part"] == "yz"
-        @test back["nested"]["names"] == ["µ", "nm "]
+        @test text(back["parts"]) == ["x", "yz"] && back["part"] == "yz"
+        @test text(back["nested"]["names"]) == ["µ", "nm "]
+        @test back["row"] == ["ab" "cde"]
     end
+    # The lengths MAT pads to are in UTF-16 units, of which 𝜇 takes two (MAT 0.10 cannot write it)
+    @test SMLMio._mat_writable(["𝜇m", "nm"]) isa Vector{Any}
+    @test SMLMio._mat_writable(["𝜇", "nm"]) isa Vector{String}
 end
 
 @testset "save_smite keeps the MATLAB class of other metadata" begin
