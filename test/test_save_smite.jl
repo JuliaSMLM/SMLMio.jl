@@ -844,8 +844,8 @@ end
             @test smd["PixelSize"] isa Float32
             # Within the thousandth of a pixel the edges are held to
             @test smd["PixelSize"] * (maximum(length, (rx, ry)) - 1) ≈ p * (maximum(length, (rx, ry)) - 1) atol=p/1000
-            @test smd["X"] ≈ length(rx) - 1.5 atol=2e-3
-            @test smd["Y"] ≈ length(ry) - 1.5 atol=2e-3
+            @test smd["X"] ≈ length(rx) - 1 atol=2e-3
+            @test smd["Y"] ≈ length(ry) - 1 atol=2e-3
             back = load_smite_2d(SmiteSMD(dir, "crop.mat"))
             @test length(back.camera.pixel_edges_x) == length(rx) && length(back.camera.pixel_edges_y) == length(ry)
             @test back.emitters[1].x ≈ x - edges[first(rx)] atol=p/1000

@@ -105,6 +105,25 @@ const _SMITE_CORNER = 1
 # The variable save_smite writes beside SMD, with SMLMio's version: such a file counts from that corner.
 const _SMLMIO_MARK = "SMLMio"
 
+# 0.1.0 and 0.1.1 put the corner at (0.5, 0.5) and wrote no mark. That rule was right only for files they
+# saved from positions made in Julia; data loaded from SMITE went back to SMITE's own X and Y.
+const _OLD_CORNER = 0.5
+const _OLD_SAVE_FIELDS = ("X", "Y", "X_SE", "Y_SE", "Photons", "Photons_SE", "Bg", "Bg_SE", "FrameNum",
+    "DatasetNum", "ConnectID", "NFrames", "NDatasets", "XSize", "YSize", "PixelSize", "NDims")
+
+# Whether an unmarked file is one 0.1.0 or 0.1.1 saved from positions made in Julia. It has every field
+# they wrote; not DriftX and ZOffset, which SMITE always writes and a load and a save keep; and X as MAT
+# writes a Julia vector, with one HDF5 dimension, where MATLAB writes two.
+function _smite_old_save(path, varname, s)
+    all(k -> haskey(s, k), _OLD_SAVE_FIELDS) || return false
+    haskey(s, "DriftX") && haskey(s, "ZOffset") && return false
+    HDF5.ishdf5(path) || return false
+    return h5open(path, "r") do f
+        x = f["$varname/X"]
+        x isa Dataset && ndims(x) == 1
+    end
+end
+
 # Per-localization fields every SMITE fit writes; a file without one of them cannot be loaded.
 const _SMITE_REQUIRED = ["X", "Y", "Photons", "Bg", "X_SE", "Y_SE", "FrameNum"]
 const _SMITE_REQUIRED_3D = ["Z", "Z_SE"]
@@ -140,11 +159,13 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
 
     haskey(s, "X") || throw(ArgumentError("$where has no X field"))
     n = _smite_length(s["X"])
-    # 0.1.0 and 0.1.1 wrote positions made in Julia half a pixel too small, and no mark. SMITE's own
-    # files hold every field of its createSMD, and keep them through a load and a save.
-    marked || any(k -> haskey(s, k), ("DriftX", "PSFSigma", "ThreshFlag")) || @warn("$where has none of the " *
-        "fields SMITE writes. If SMLMio 0.1.0 or 0.1.1 saved it, x and y load half a pixel too small: add half " *
-        "of metadata[\"pixel_size\"] to both, or save it again from its source")
+    corner = _SMITE_CORNER
+    if n > 0 && !marked && _smite_old_save(p, smd.varname, s)
+        corner = _OLD_CORNER
+        @warn("$where was saved by SMLMio 0.1.0 or 0.1.1 from localizations without SMITE's own fields, and loads " *
+              "by those versions' rule for positions. If the localizations came from SMITE, x and y are half a " *
+              "pixel too large; load SMITE's file instead. Save this one again to be rid of this warning")
+    end
 
     # Per-localization columns
     cols = Dict{String,Vector}()
@@ -237,8 +258,8 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
     E = three_d ? Emitter3DFit{Float64} : Emitter2DFit{Float64}
     emitters = Vector{E}(undef, length(valid_indices))
     for (new_idx, i) in enumerate(valid_indices)
-        x = (f("X", i) - _SMITE_CORNER) * px
-        y = (f("Y", i) - _SMITE_CORNER) * px
+        x = (f("X", i) - corner) * px
+        y = (f("Y", i) - corner) * px
         σ_x = f("X_SE", i) * px
         σ_y = f("Y_SE", i) * px
         kw = (frame=Int(cols["FrameNum"][i]), dataset=Int(cols["DatasetNum"][i]),

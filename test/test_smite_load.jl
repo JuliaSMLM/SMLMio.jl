@@ -155,17 +155,37 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
         end
     end
 
-    @testset "a file that may follow the old position rule is named" begin
+    @testset "files 0.1.0 and 0.1.1 saved load as they were saved" begin
+        # What those versions wrote for data made in Julia: X = x / px + 0.5, columns as Julia vectors
+        # (one HDF5 dimension), these fields and no mark
+        px, x, y = 0.1, [1.05, 2.05], [3.05, 0.05]
+        old = Dict{String,Any}("X" => x ./ px .+ 0.5, "Y" => y ./ px .+ 0.5, "X_SE" => [0.2, 0.2], "Y_SE" => [0.3, 0.3],
+            "Photons" => [900.0, 800.0], "Photons_SE" => [30.0, 30.0], "Bg" => [5.0, 5.0], "Bg_SE" => [0.5, 0.5],
+            "FrameNum" => [1.0, 2.0], "DatasetNum" => [1.0, 1.0], "ConnectID" => [0.0, 0.0], "NFrames" => 5.0,
+            "NDatasets" => 1.0, "XSize" => 64.0, "YSize" => 48.0, "PixelSize" => px, "NDims" => 2.0)
+        said = r"was saved by SMLMio 0.1.0 or 0.1.1 from localizations without SMITE's own fields"
+        positions(smld) = ([e.x for e in smld.emitters], [e.y for e in smld.emitters])
         mktempdir() do dir
-            # As 0.1.0 and 0.1.1 wrote data made in Julia: none of SMITE's own fields, and no mark
-            s = filter(kv -> !(first(kv) in ("PSFSigma", "ThreshFlag", "DriftX", "DriftY")), smite_smd(2))
-            old = r"none of the fields SMITE writes. If SMLMio 0.1.0 or 0.1.1 saved it, x and y load half a pixel too small"
-            @test_logs (:warn, old) load_smite_2d(write_smd(dir, "old.mat", s))
-            # SMITE's file, and what save_smite writes from Julia data, load without it
-            @test_logs load_smite_2d(write_smd(dir, "smite.mat", smite_smd(2)))
-            fresh = BasicSMLD([Emitter2DFit{Float64}(1.0, 2.0, 1000.0, 5.0, 0.02, 0.03, 30.0, 0.5)], IdealCamera(1:64, 1:64, 0.1), 1, 1)
-            save_smite(fresh, dir, "fresh.mat")
-            @test_logs load_smite_2d(SmiteSMD(dir, "fresh.mat"))
+            write(name, s; mark...) = (matwrite(joinpath(dir, name), Dict("SMD" => s, (string(k) => v for (k, v) in mark)...)); SmiteSMD(dir, name))
+            z = merge(old, Dict("Z" => [0.1, 0.2], "Z_SE" => [0.04, 0.04], "NDims" => 3.0))
+            more = merge(old, Dict("analysis_date" => "today"))
+            for (load, s) in ((load_smite_2d, old), (load_smite_2d, more), (load_smite_3d, z))
+                smld = @test_logs (:warn, said) load(write("old.mat", s))
+                @test all(positions(smld) .≈ (x, y))
+                # Saved again, it is by the new rule and marked
+                save_smite(smld, dir, "again.mat")
+                again = @test_logs load(SmiteSMD(dir, "again.mat"))
+                @test all(positions(again) .≈ (x, y))
+            end
+            # By SMITE's rule, without a warning: SMITE's data that they loaded and saved, the same fields
+            # written by MATLAB (two dimensions), and a marked file
+            byrule = (x .- px / 2, y .- px / 2)
+            smite = merge(old, Dict("DriftX" => zeros(5, 1), "ZOffset" => zeros(0, 0)))
+            matlab = Dict{String,Any}(k => v isa Vector ? col(v) : v for (k, v) in old)
+            for smd in (write("smite.mat", smite), write("matlab.mat", matlab), write("marked.mat", old; SMLMio="0.1.2"))
+                @test all(positions(@test_logs load_smite_2d(smd)) .≈ byrule)
+            end
+            save_smite(load_smite_2d(write("m.mat", matlab)), dir, "fresh.mat")
             @test matread(joinpath(dir, "fresh.mat"))["SMLMio"] == string(pkgversion(SMLMio))
         end
     end

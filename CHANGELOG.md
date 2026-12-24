@@ -22,10 +22,9 @@ Fixed:
   `x = (X - 1) * PixelSize`, half a pixel less than before, and `save_smite` writes
   `X = (x - x_edge) / pixel_size + 1`, half a pixel more. Distances between localizations, the
   uncertainties and a save followed by a load do not change; positions on camera images do. A file
-  0.1.0 or 0.1.1 saved from localizations made in Julia now loads half a pixel smaller than it was
-  saved, with a warning: save it again from its source. A file this version saves loads half a pixel
-  larger with 0.1.0 and 0.1.1. `save_smite` now writes a second variable, `SMLMio`, with its version.
-  Checked against SMITE's own compiled fit on spots at known
+  0.1.0 or 0.1.1 saved from localizations made in Julia is recognized and read by the old rule, with
+  a warning, so it loads as it was saved. A file this version saves loads half a pixel larger with
+  0.1.0 and 0.1.1. `save_smite` now writes a second variable, `SMLMio`, with its version. Checked against SMITE's own compiled fit on spots at known
   places, and on real recordings with their SMITE results.
 - Documentation: for a recording the MATLAB software wrote, `x` and `y` of SMITE's results are
   exchanged relative to the images `load_mic_h5` returns; the guide now says so and how to look a

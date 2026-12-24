@@ -29,12 +29,13 @@ SMITE's simulator draws by the same rule. SMITE's own guide says that (1, 1) is 
 its fits do not follow that. SMLMio 0.1.0 and 0.1.1 did (`x = (X - 0.5) * PixelSize`), so their
 positions from a SMITE file are half a pixel larger in `x` and `y` than they should be.
 
-Files `save_smite` wrote with 0.1.0 or 0.1.1 follow the old rule. Localizations loaded from SMITE
-and saved again kept SMITE's own `X` and `Y`, and load right. Localizations made in Julia now load
-half a pixel smaller in `x` and `y` than they were saved: add half of `metadata["pixel_size"]` to
-both, or save them again from their source. The loaders warn for a file that has none of the fields
-SMITE writes (`DriftX`, `PSFSigma`, `ThreshFlag`) and no `SMLMio` variable, which `save_smite` now
-writes beside the `SMD`; an SMD built by hand with few fields gets that warning too.
+Files that 0.1.0 or 0.1.1 saved load right. From localizations loaded from SMITE they hold SMITE's
+own `X` and `Y`. From localizations made in Julia they hold `X` and `Y` by the old rule; the loaders
+recognize such a file (it has every field those versions wrote, not SMITE's `DriftX` and `ZOffset`,
+and its columns are stored as Julia writes them), read it by the old rule and warn that they did. One
+case cannot be told apart: SMITE's localizations put into a new SMLD without their metadata and saved
+by those versions are read by the old rule too, half a pixel too large. `save_smite` now writes a
+variable `SMLMio`, its version, beside the `SMD`, and such a file is never taken for an old one.
 
 `X` is the column and `Y` the row of the array SMITE fitted, which is not always the array SMLMio's
 readers return: see [Positions on a recording's images](@ref). SMITE's frame connection sums
