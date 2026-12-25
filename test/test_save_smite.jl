@@ -283,10 +283,10 @@ end
 
     @testset "save_smite against 0.7.0" begin
         # Where 0.7.0 saved, save_smite saves too, keeping every 0.7.0 key and value (positions in
-        # SMITE's pixels); it adds the camera's NDims, PixelSize, XSize and YSize, and Z and Z_SE
+        # SMITE's pixels); it adds the camera's NDims, PixelSize, XSize and YSize, SMLMio's version, and Z and Z_SE
         # for non-empty 3D data whose z and σ_z are real numbers a double holds exactly (single
         # when all Float32, otherwise double).
-        camkeys = ["NDims", "PixelSize", "XSize", "YSize"]
+        camkeys = ["NDims", "PixelSize", "SMLMio", "XSize", "YSize"]
         cam = IdealCamera(1:64, 1:64, 0.1)
         A = SMLMCore.AbstractEmitter
         sm(v) = SmiteSMLD{Float64,eltype(v)}(v, cam, 1, 1, Dict{String,Any}())

@@ -26,7 +26,7 @@ Fixed:
   a warning, so it loads as it was saved. Files in which those versions mixed SMITE's data and data
   made in Julia can still load half a pixel off, some without a warning: the guide lists them
   ([SMITE files](docs/src/guide/smite.md)). A file this version saves loads half a pixel larger with
-  0.1.0 and 0.1.1. `save_smite` now writes a second variable, `SMLMio`, with its version. Checked
+  0.1.0 and 0.1.1. `save_smite` now writes its version as a field `SMLMio` of the `SMD`. Checked
   against SMITE's own compiled fit on spots at known places, and on real recordings with their SMITE
   results.
 - Documentation: for a recording the MATLAB software wrote, `x` and `y` of SMITE's results are
@@ -50,6 +50,10 @@ Fixed:
 - MIC data blocks are read in the order of their numbers. They were sorted as text, so in a file with
   `Data9999` and `Data10000`, or with numbers without leading zeros, blocks came in the wrong order
   without a warning.
+- An image stored beside a MIC file's data blocks under a name such as `DataMean` or `Data0001_old` is
+  no longer read as part of the recording. Every name that starts with `Data` was taken for a block, so
+  a mean image became the last frame of the stack without a warning. Only `Data` and a number is a block
+  now; `load_mic_h5` and `load_mic_h5_info` warn about the others.
 - `save_smite` writes an array of strings of different lengths in the metadata as a cell, so none is
   padded; with MAT 0.12 and later they came back padded with blanks to one length. A `SubString`
   (from `split`, say) is saved as a string; it stopped the save.

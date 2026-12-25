@@ -102,7 +102,8 @@ end
 # from 1. Its simulator (gaussBlobImage.m) draws by the same rule.
 const _SMITE_CORNER = 1
 
-# The variable save_smite writes beside SMD, with SMLMio's version: such a file counts from that corner.
+# The field of SMD in which save_smite writes SMLMio's version: such an SMD counts from that corner.
+# It is in the SMD, not beside it, so that it stays with its data when a file is put together from several.
 const _SMLMIO_MARK = "SMLMio"
 
 # 0.1.0 and 0.1.1 put the corner at (0.5, 0.5) and wrote no mark. That rule was right only for files they
@@ -111,9 +112,10 @@ const _OLD_CORNER = 0.5
 const _OLD_SAVE_FIELDS = ("X", "Y", "X_SE", "Y_SE", "Photons", "Photons_SE", "Bg", "Bg_SE", "FrameNum",
     "DatasetNum", "ConnectID", "NFrames", "NDatasets", "XSize", "YSize", "PixelSize", "NDims")
 
-# Whether an unmarked file can be one 0.1.0 or 0.1.1 saved from positions made in Julia: it has every
-# field they wrote, and not both DriftX and ZOffset, which SMITE always writes and a load and a save keep.
-_smite_old_fields(s) = all(k -> haskey(s, k), _OLD_SAVE_FIELDS) && !(haskey(s, "DriftX") && haskey(s, "ZOffset"))
+# Whether an SMD can be one 0.1.0 or 0.1.1 saved from positions made in Julia: it has no mark and every field
+# they wrote, and not both DriftX and ZOffset, which SMITE always writes and a load and a save keep.
+_smite_old_fields(s) = !haskey(s, _SMLMIO_MARK) && all(k -> haskey(s, k), _OLD_SAVE_FIELDS) &&
+    !(haskey(s, "DriftX") && haskey(s, "ZOffset"))
 
 # Whether X is stored as MAT writes a Julia vector, with one HDF5 dimension; MATLAB writes two.
 function _julia_columns(path, varname)
@@ -131,9 +133,9 @@ const _SMITE_REQUIRED_3D = ["Z", "Z_SE"]
 # older SMITE versions wrote with one value per dataset (Photons_SE, Bg_SE). Such a field loads as
 # its default here, and its raw value stays in the metadata.
 const _SMITE_OPTIONAL = ("Photons_SE" => NaN, "Bg_SE" => NaN, "DatasetNum" => 1, "ConnectID" => 0)
-# Metadata entries the loaders make; save_smite never writes them, and a file field of one of
-# these names is not loaded.
-const _SMITE_LOADER_KEYS = ("original_file", "data_size", "pixel_size", "smite_defaulted_fields",
+# Metadata entries the loaders make, and save_smite's mark; save_smite never writes a metadata entry
+# of one of these names, and a file field of one is not loaded.
+const _SMITE_LOADER_KEYS = (_SMLMIO_MARK, "original_file", "data_size", "pixel_size", "smite_defaulted_fields",
     "smite_per_localization_fields", "smite_row_frames", "smite_row_photons", "complex_fields_removed",
     "complex_fields", "original_emitter_count", "removed_emitter_count")
 # The SMD fields SMITE stacks with one value per localization (catSMD.m's StackableFields).
@@ -148,10 +150,10 @@ const _SMITE_STACKABLE = ("XBoxCorner", "YBoxCorner", "X", "Y", "Z", "X_SE", "Y_
 function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
     p = joinpath(smd.filepath, smd.filename)
     # The do form closes the file on any error
-    s, marked = matopen(p) do file
+    s = matopen(p) do file
         smd.varname in keys(file) ||
             throw(ArgumentError("$(smd.filename) has no variable $(smd.varname) (it has $(join(sort(collect(keys(file))), ", ")))"))
-        read(file, smd.varname), _SMLMIO_MARK in keys(file)
+        read(file, smd.varname)
     end
     s isa AbstractDict || throw(ArgumentError("$(smd.filename): $(smd.varname) is not a structure"))
     _smite_empty_text!(s)
@@ -160,7 +162,7 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
     haskey(s, "X") || throw(ArgumentError("$where has no X field"))
     n = _smite_length(s["X"])
     corner = _SMITE_CORNER
-    if n > 0 && !marked && _smite_old_fields(s)
+    if n > 0 && _smite_old_fields(s)
         half = "half of metadata[\"pixel_size\"]"
         if _julia_columns(p, smd.varname)
             corner = _OLD_CORNER
