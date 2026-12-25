@@ -37,14 +37,14 @@ Where the two were mixed before such a save, check the positions against the ima
 
 - SMITE's localizations saved without their metadata look like ones made in Julia. They load half a
   pixel too large, with the warning.
-- Localizations made in Julia and saved with a SMITE file's metadata, or joined to a loaded SMITE file,
-  look like SMITE's. They load half a pixel too small, without a warning.
+- Localizations made in Julia and saved with the metadata of a SMITE file, or of a file 0.1.2 or later
+  saved, or joined to those of such a file, look like SMITE's. They load half a pixel too small, without a warning.
 - A file of localizations made in Julia that MATLAB then saved again loads half a pixel too small, with
   a warning. An SMD built by hand in MATLAB with the same fields gets that warning too.
 
 `save_smite` now writes its version as a field `SMLMio` of the `SMD`, and such an `SMD` is never taken
-for an old one. The field stays with its `SMD`: an old and a new one in the same file are each read by
-their own rule.
+for an old one. The field stays with its `SMD`, so an old and a new one in the same file are told apart;
+when MATLAB saved that file, the last case above holds for the old one.
 
 `X` is the column and `Y` the row of the array SMITE fitted, which is not always the array SMLMio's
 readers return: see [Positions on a recording's images](@ref). SMITE's frame connection sums
@@ -208,9 +208,9 @@ system's error (below).
 
 The file holds an `SMD` variable in SMITE's layout (MATLAB v7.3), which the loaders read. It
 holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file. The
-`SMD` has one field that is not SMITE's, `SMLMio`, the version of SMLMio that wrote the file; SMITE's
-functions pass it on, and `catSMD` warns that an `SMD` from SMITE does not have it. The loaders leave
-it out of the metadata, and a metadata entry of that name is not saved.
+`SMD` has one field that is not SMITE's, `SMLMio`, the version of SMLMio that wrote the file. SMITE does
+not use it; its `catSMD` warns when only one of the two results it joins has it. The loaders leave it
+out of the metadata, and a metadata entry of that name is not saved.
 The file is written in full to a new file in the same folder (named like `jl_XXXXXX`, created
 as any new file there is; the folder needs room for it beside the old file) and then renamed over
 the target, so the name holds the old file or the whole new one, never a partial one. A save

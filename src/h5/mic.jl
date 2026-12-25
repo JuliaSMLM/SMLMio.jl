@@ -38,12 +38,19 @@ end
 # a copy `Data0001_old`) is no block of the recording and is left out, with a warning when `warn`
 # (the caller) is given.
 function _mic_data_keys(f; warn::Union{String, Nothing} = nothing)
-    names = filter(startswith("Data"), keys(f["Channel01/Zposition001"]))
-    blocks = filter(contains(r"^Data[0-9]+\z"), names)
-    others = sort!(setdiff(names, blocks))
-    warn === nothing || isempty(others) ||
-        @warn "$warn: leaving out $(join(repr.(others), ", ")) (a data block is named Data and a number)"
+    others = warn === nothing ? "" : _mic_left_out(f)
+    isempty(others) || @warn "$warn: $others"
+    blocks = filter(_mic_block_name, keys(f["Channel01/Zposition001"]))
     return sort!(blocks; by = k -> (parse(BigInt, k[5:end]), k))
+end
+
+_mic_block_name(k) = contains(k, r"^Data[0-9]+\z")
+
+# The names `_mic_data_keys` leaves out, as text for a message; empty when there are none.
+function _mic_left_out(f)
+    others = filter(k -> startswith(k, "Data") && !_mic_block_name(k), keys(f["Channel01/Zposition001"]))
+    isempty(others) && return ""
+    return "leaving out $(join(repr.(sort!(others)), ", ")) (a data block is named Data and a number)"
 end
 
 # Validate the layout tag of every block (an unknown tag throws ArgumentError). Blocks
@@ -372,6 +379,9 @@ that is a link to nothing, or whose dimensions cannot be read, is HDF5.jl's erro
 # Limits
 - Untagged data are taken as `[x, y]` unless the file's writer is the SeqSR PC's.
 - Only `Channel01/Zposition001` is read.
+- An entry such as `DataMean`, whose name is not `Data` and a number, is no block. Only
+  [`load_mic_h5`](@ref) and [`load_mic_h5_info`](@ref) warn about one; here the error for a
+  `block_num` out of range names it.
 
 See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
 """
@@ -381,7 +391,13 @@ function load_mic_h5_block(filepath::AbstractString, block_num::Int)
         _mic_check_layouts(f, data_keys)
 
         if block_num < 1 || block_num > length(data_keys)
-            throw(ArgumentError("Block $block_num out of range (1:$(length(data_keys)))"))
+            others = _mic_left_out(f)
+            throw(
+                ArgumentError(
+                    "Block $block_num out of range (1:$(length(data_keys)))" *
+                        (isempty(others) ? "" : ", $others")
+                )
+            )
         end
 
         Float32.(_read_yx(f, _mic_block(f, data_keys[block_num])))

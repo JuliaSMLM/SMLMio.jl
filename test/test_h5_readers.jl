@@ -692,7 +692,8 @@ end
         info = @test_logs said("load_mic_h5_info") load_mic_h5_info(path)
         @test info.n_blocks == 2 && info.frames_per_block == [2, 3] && info.n_frames == 5
         @test [load_mic_h5_block(path, i) for i in 1:2] == blocks
-        @test_throws ArgumentError load_mic_h5_block(path, 3)
+        left = "out of range (1:2), leaving out \"Data\", \"Data0001_old\", \"DataMean\""
+        @test_throws left load_mic_h5_block(path, 3)
         # What is no block has no layout to check
         HDF5.h5open(path, "r+") do f
             mean_image = f["Channel01/Zposition001/DataMean"]
@@ -703,6 +704,7 @@ end
         # A file with no other name says nothing; one with only such names has no block
         HDF5.h5open(f -> foreach(k -> HDF5.delete_object(f, "Channel01/Zposition001/$k"), extra), path, "r+")
         @test (@test_logs load_mic_h5(path))[1] == images
+        @test_throws ArgumentError("Block 3 out of range (1:2)") load_mic_h5_block(path, 3)
         HDF5.h5open(path, "w") do f
             HDF5.create_group(f, "Channel01/Zposition001")["DataMean"] = _layout_yx(1)[:, :, 1]
         end
