@@ -654,6 +654,25 @@ end
     end
 end
 
+@testset "MIC blocks are read in the order of their numbers" begin
+    mktempdir() do dir
+        # As text, Data10000 sorts before Data9999 and Data10 before Data2
+        for names in (("Data9998", "Data9999", "Data10000"), ("Data1", "Data2", "Data10"))
+            path = joinpath(dir, names[1] * ".h5")
+            blocks = [_layout_yx(2) .+ 5000.0f0 * i for i in 1:3]
+            HDF5.h5open(path, "w") do f
+                g = HDF5.create_group(f, "Channel01/Zposition001")
+                for i in (3, 1, 2)
+                    g[names[i]] = round.(UInt16, blocks[i])
+                    HDF5.attrs(g[names[i]])["dimension_order"] = "y,x,frame"
+                end
+            end
+            @test load_mic_h5(path)[1] == cat(blocks...; dims = 3)
+            @test [load_mic_h5_block(path, i) for i in 1:3] == blocks
+        end
+    end
+end
+
 @testset "a MIC block stored as a 2-D dataset is one frame to every reader" begin
     mktempdir() do dir
         path = joinpath(dir, "twod.h5")

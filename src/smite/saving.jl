@@ -3,9 +3,10 @@
 
 Save an SMLD as an `SMD` variable in a SMITE `.mat` file (MATLAB v7.3), which the loaders read.
 
-Positions convert from µm to SMITE's pixels, (1, 1) the center of the camera's top-left pixel:
-`X = (x - x_edge) / pixel_size + 0.5` and `X_SE = σ_x / pixel_size` (the same for `y`), with
-`x_edge` the camera's first pixel edge. `Z` and `Z_SE` are µm in both. The file holds no `SMF`.
+Positions convert from µm to SMITE's pixels, (1, 1) the camera's corner:
+`X = (x - x_edge) / pixel_size + 1` and `X_SE = σ_x / pixel_size` (the same for `y`), with
+`x_edge` the camera's first pixel edge. `Z` and `Z_SE` are µm in both. The file holds no `SMF`; a
+second variable, `SMLMio`, holds SMLMio's version.
 Which fields are written, which are dropped and what a load gives back are on the
 [SMITE files](@ref) page.
 
@@ -47,10 +48,10 @@ Which fields are written, which are dropped and what a load gives back are on th
   written.
 
 - A load gives back positions rounded to the nearest value the file holds for
-  `X = (x - x_edge) / pixel_size + 0.5` (single when every value of the column is `Float32`): a
+  `X = (x - x_edge) / pixel_size + 1` (single when every value of the column is `Float32`): a
   position closer to such a value than the stored precision resolves comes back as that value.
-  With 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is stored as `X = 0.5f0`,
-  the camera's corner (x = 0), and loads as 0; the first pixel's center is `X = 1`, x = 0.05 µm.
+  With 0.1 µm pixels and the camera at 0, a single `x` of `1f-9` µm is stored as `X = 1.0f0`,
+  the camera's corner (x = 0), and loads as 0; the first pixel's center is `X = 1.5`, x = 0.05 µm.
 
 # Example
 ```jldoctest
@@ -91,7 +92,7 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
     end
 
     # Extract arrays from emitters. SMITE stores X, Y and their standard errors in pixels, (1, 1)
-    # the center of the top-left pixel; positions here are microns from the camera's corner.
+    # the camera's corner (_SMITE_CORNER); positions here are microns from that corner.
     # SMITE has one PixelSize, so the camera must be the one the loaders will build from XSize,
     # YSize and the written pixel size (single for a Float32 camera, so the file loads back with a
     # Float32 camera; otherwise double): each edge, relative to the camera's first, within a
@@ -270,6 +271,16 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
         "row, and with as many values as saved localizations a load would take them for one value per " *
         "localization; list a field there, with one value per file row, to save it by row")
     ndims3_from_md && (s["NDims"] = 3.0)
+    # SMITE's drift has one row per frame and one column per dataset. A join of loaded files keeps the
+    # first file's metadata, so its drift is not the saved data's; said, since the field is written.
+    # n_frames 0 means "unknown".
+    drifts = !loaded || smld.n_frames == 0 ? String[] : filter(["DriftX", "DriftY", "DriftZ"]) do k
+        v = get(md, k, nothing)
+        v isa AbstractArray && !isempty(v) && (size(v, 1), size(v, 2)) != (smld.n_frames, smld.n_datasets)
+    end
+    isempty(drifts) || @warn("save_smite: $(join(("$k ($(size(md[k], 1)) × $(size(md[k], 2)))" for k in drifts), ", ")) " *
+        "written as loaded, but the data have $(smld.n_frames) frames and $(smld.n_datasets) datasets, SMITE's rows " *
+        "and columns (data joined from several files, for one, keep the first file's drift)")
     
     # Every key is checked first, so one error names them all
     _check_mat_keys(s)
@@ -310,7 +321,7 @@ function _write_smd(target::String, s; rename=_rename, lookup=ispath)
     end
     tmp, mode = _new_beside(path)
     try
-        matwrite(tmp, Dict("SMD" => s))
+        matwrite(tmp, Dict("SMD" => s, _SMLMIO_MARK => string(pkgversion(@__MODULE__))))
         mode === nothing || chmod(tmp, mode)
     catch
         _best_effort(() -> rm(tmp; force=true))
@@ -443,7 +454,13 @@ _collect_bad_keys!(bad, path, _) = nothing
 # keeping their MATLAB class; MAT cannot write one holding an unfilled cell element.
 _mat_writable(v::AbstractArray{Union{}}) = zeros(size(v))
 function _mat_writable(v::AbstractArray)
-    eltype(v) <: Union{Number,AbstractString} && return v
+    eltype(v) <: Number && return v
+    if eltype(v) <: AbstractString
+        # MAT writes an array of strings as a char array, whose rows have one length in UTF-16
+        # units, padded with blanks: strings of different lengths go into a cell, which keeps each
+        w = eltype(v) === String ? v : String.(v)
+        return allequal(length(transcode(UInt16, x)) for x in w) ? w : Array{Any}(w)
+    end
     out = v
     for i in eachindex(v)
         isassigned(v, i) || continue
@@ -459,6 +476,7 @@ function _mat_writable(v::AbstractArray)
     return out
 end
 _mat_writable(v::Tuple) = _mat_writable(collect(v))
+_mat_writable(v::AbstractString) = String(v)    # MAT refuses a SubString
 function _mat_writable(v::Dict)
     out = v
     for (k, x) in v
@@ -511,16 +529,16 @@ function _lab_column(what, col; complex=false, unit="emitter", ids=eachindex(col
 end
 
 # A column in SMITE's pixels from the emitters' values: a position (`origin`, the camera's first
-# edge) X = (x - origin) / px + 0.5, or an uncertainty (`origin` nothing) X_SE = σ / px, computed
+# edge) X = (x - origin) / px + 1, or an uncertainty (`origin` nothing) X_SE = σ / px, computed
 # in Float64, then single when the emitters' column is all Float32. A finite value that the
 # loaders would read back as infinite, or a non-zero uncertainty they would read back as 0 (values
 # far outside any microscope's range), is an ArgumentError naming the emitter.
 function _pixel_column(what, col, origin, px)
     own = _lab_column(what, col)
     x = Vector{Float64}(own)
-    vals = origin === nothing ? x ./ px : (x .- origin) ./ px .+ 0.5
+    vals = origin === nothing ? x ./ px : (x .- origin) ./ px .+ _SMITE_CORNER
     out = eltype(own) === Float32 ? Vector{Float32}(vals) : vals
-    back(X) = origin === nothing ? Float64(X) * px : (Float64(X) - 0.5) * px   # as the loaders compute
+    back(X) = origin === nothing ? Float64(X) * px : (Float64(X) - _SMITE_CORNER) * px   # as the loaders compute
     ok(i) = !isfinite(own[i]) ||
         (isfinite(back(out[i])) && (origin !== nothing || iszero(own[i]) || !iszero(back(out[i]))))
     bad = findfirst(!ok, eachindex(own))
