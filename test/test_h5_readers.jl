@@ -673,6 +673,43 @@ end
     end
 end
 
+@testset "only Data and a number names a MIC data block" begin
+    mktempdir() do dir
+        path = joinpath(dir, "extra.h5")
+        blocks = [_layout_yx(2), _layout_yx(3) .+ 5000.0f0]
+        _write_mic(path, blocks; tag = "y,x,frame")
+        extra = ("DataMean", "Data0001_old", "Data")     # a mean image, a copy of a block, no number
+        HDF5.h5open(path, "r+") do f
+            g = f["Channel01/Zposition001"]
+            for (k, a) in zip(extra, (_layout_yx(1)[:, :, 1], _layout_yx(2), _layout_yx(2)))
+                g[k] = a
+                HDF5.attrs(g[k])["dimension_order"] = ndims(a) == 2 ? "y,x" : "y,x,frame"
+            end
+        end
+        said(who) = (:warn, Regex("^$who: leaving out \"Data\", \"Data0001_old\", \"DataMean\" "))
+        images, indices = @test_logs said("load_mic_h5") load_mic_h5(path)
+        @test images == cat(blocks...; dims = 3) && indices == [1, 1, 2, 2, 2]
+        info = @test_logs said("load_mic_h5_info") load_mic_h5_info(path)
+        @test info.n_blocks == 2 && info.frames_per_block == [2, 3] && info.n_frames == 5
+        @test [load_mic_h5_block(path, i) for i in 1:2] == blocks
+        @test_throws ArgumentError load_mic_h5_block(path, 3)
+        # What is no block has no layout to check
+        HDF5.h5open(path, "r+") do f
+            mean_image = f["Channel01/Zposition001/DataMean"]
+            HDF5.delete_attribute(mean_image, "dimension_order")
+            HDF5.attrs(mean_image)["dimension_order"] = "no layout"
+        end
+        @test load_mic_h5_block(path, 1) == blocks[1]
+        # A file with no other name says nothing; one with only such names has no block
+        HDF5.h5open(f -> foreach(k -> HDF5.delete_object(f, "Channel01/Zposition001/$k"), extra), path, "r+")
+        @test (@test_logs load_mic_h5(path))[1] == images
+        HDF5.h5open(path, "w") do f
+            HDF5.create_group(f, "Channel01/Zposition001")["DataMean"] = _layout_yx(1)[:, :, 1]
+        end
+        @test_logs (:warn, r"leaving out \"DataMean\"") @test_throws ArgumentError load_mic_h5(path)
+    end
+end
+
 @testset "a MIC block stored as a 2-D dataset is one frame to every reader" begin
     mktempdir() do dir
         path = joinpath(dir, "twod.h5")

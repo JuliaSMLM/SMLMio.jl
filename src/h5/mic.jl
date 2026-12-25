@@ -33,12 +33,17 @@ function _mic_calibration_entry(f, path)
     end
 end
 
-# Data block keys of a MIC file in the order of their numbers: as text, Data10000 comes before
-# Data9999. A key without a number comes last.
-function _mic_data_keys(f)
-    zpos = f["Channel01/Zposition001"]
-    number(k) = something(tryparse(Int, chopprefix(k, "Data")), typemax(Int))
-    return sort([k for k in keys(zpos) if startswith(k, "Data")]; by = k -> (number(k), k))
+# Data block keys of a MIC file, `Data` and a number, in the order of their numbers: as text,
+# Data10000 comes before Data9999. Any other name that starts with Data (a mean image `DataMean`,
+# a copy `Data0001_old`) is no block of the recording and is left out, with a warning when `warn`
+# (the caller) is given.
+function _mic_data_keys(f; warn::Union{String, Nothing} = nothing)
+    names = filter(startswith("Data"), keys(f["Channel01/Zposition001"]))
+    blocks = filter(contains(r"^Data[0-9]+\z"), names)
+    others = sort!(setdiff(names, blocks))
+    warn === nothing || isempty(others) ||
+        @warn "$warn: leaving out $(join(repr.(others), ", ")) (a data block is named Data and a number)"
+    return sort!(blocks; by = k -> (parse(BigInt, k[5:end]), k))
 end
 
 # Validate the layout tag of every block (an unknown tag throws ArgumentError). Blocks
@@ -173,7 +178,8 @@ Throws an `ArgumentError` for an unknown `dimension_order` tag on any block; a f
 # Limits
 - Untagged data are taken as `[x, y]` unless the file's writer is the SeqSR PC's.
 - Only `Channel01/Zposition001` is read.
-- A block that holds no images is skipped with a warning.
+- A block that holds no images is skipped with a warning, and so is an entry such as `DataMean`,
+  whose name is not `Data` and a number.
 - No pixels are read, so damaged pixels are not seen.
 
 See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
@@ -186,7 +192,7 @@ println(info.n_blocks, " blocks, ", info.n_frames, " frames of ", info.width, " 
 """
 function load_mic_h5_info(filepath::AbstractString)
     return h5open(filepath, "r") do f
-        data_keys = _mic_data_keys(f)
+        data_keys = _mic_data_keys(f; warn = "load_mic_h5_info")
         _mic_check_layouts(f, data_keys)
         blocks = _mic_image_blocks(f, data_keys; warn = "load_mic_h5_info")
         frames_per_block = Int[b.frames for b in blocks]
@@ -407,7 +413,8 @@ the selected frames is an error, and a file without `Channel01/Zposition001` is 
 # Limits
 - Untagged data are taken as `[x, y]` unless the file's writer is the SeqSR PC's.
 - Only `Channel01/Zposition001` is read.
-- A block that holds no images is skipped with a warning.
+- A block that holds no images is skipped with a warning, and so is an entry such as `DataMean`,
+  whose name is not `Data` and a number.
 - The pixel size is not read.
 - SMITE's positions of a recording the MATLAB software wrote have `x` and `y` exchanged relative
   to these images.
@@ -432,7 +439,7 @@ function load_mic_h5(
         throw(ArgumentError("max_blocks must be 1 or more, got $max_blocks"))
     return h5open(filepath, "r") do f
         # Find all data blocks
-        data_keys = _mic_data_keys(f)
+        data_keys = _mic_data_keys(f; warn = "load_mic_h5")
 
         # Validate every block's layout tag before any block is dropped
         _mic_check_layouts(f, data_keys)

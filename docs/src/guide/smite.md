@@ -42,8 +42,9 @@ Where the two were mixed before such a save, check the positions against the ima
 - A file of localizations made in Julia that MATLAB then saved again loads half a pixel too small, with
   a warning. An SMD built by hand in MATLAB with the same fields gets that warning too.
 
-`save_smite` now writes a variable `SMLMio`, its version, beside the `SMD`, and such a file is never
-taken for an old one.
+`save_smite` now writes its version as a field `SMLMio` of the `SMD`, and such an `SMD` is never taken
+for an old one. The field stays with its `SMD`: an old and a new one in the same file are each read by
+their own rule.
 
 `X` is the column and `Y` the row of the array SMITE fitted, which is not always the array SMLMio's
 readers return: see [Positions on a recording's images](@ref). SMITE's frame connection sums
@@ -206,8 +207,10 @@ failed rename is an `ErrorException` from `save_smite` that names the kept file 
 system's error (below).
 
 The file holds an `SMD` variable in SMITE's layout (MATLAB v7.3), which the loaders read. It
-holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file. A
-second variable, `SMLMio`, holds the version of SMLMio that wrote the file.
+holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file. The
+`SMD` has one field that is not SMITE's, `SMLMio`, the version of SMLMio that wrote the file; SMITE's
+functions pass it on, and `catSMD` warns that an `SMD` from SMITE does not have it. The loaders leave
+it out of the metadata, and a metadata entry of that name is not saved.
 The file is written in full to a new file in the same folder (named like `jl_XXXXXX`, created
 as any new file there is; the folder needs room for it beside the old file) and then renamed over
 the target, so the name holds the old file or the whole new one, never a partial one. A save

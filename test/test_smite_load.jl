@@ -157,7 +157,7 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
 
     @testset "files 0.1.0 and 0.1.1 saved load as they were saved" begin
         # What those versions wrote for data made in Julia: X = x / px + 0.5, columns as Julia vectors
-        # (one HDF5 dimension), these fields and no mark
+        # (one HDF5 dimension), these fields and not the field SMLMio
         px, x, y = 0.1, [1.05, 2.05], [3.05, 0.05]
         old = Dict{String,Any}("X" => x ./ px .+ 0.5, "Y" => y ./ px .+ 0.5, "X_SE" => [0.2, 0.2], "Y_SE" => [0.3, 0.3],
             "Photons" => [900.0, 800.0], "Photons_SE" => [30.0, 30.0], "Bg" => [5.0, 5.0], "Bg_SE" => [0.5, 0.5],
@@ -166,25 +166,25 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
         said = r"looks like a file SMLMio 0.1.0 or 0.1.1 saved from localizations made in Julia"
         positions(smld) = ([e.x for e in smld.emitters], [e.y for e in smld.emitters])
         mktempdir() do dir
-            write(name, s; mark...) = (matwrite(joinpath(dir, name), Dict("SMD" => s, (string(k) => v for (k, v) in mark)...)); SmiteSMD(dir, name))
+            write(name, s; others...) = (matwrite(joinpath(dir, name), Dict("SMD" => s, (string(k) => v for (k, v) in others)...)); SmiteSMD(dir, name))
             z = merge(old, Dict("Z" => [0.1, 0.2], "Z_SE" => [0.04, 0.04], "NDims" => 3.0))
             more = merge(old, Dict("analysis_date" => "today"))
             drift = merge(old, Dict("DriftX" => zeros(5, 1)))      # a field of SMITE's, but not both it always writes
             for (load, s) in ((load_smite_2d, old), (load_smite_2d, more), (load_smite_2d, drift), (load_smite_3d, z))
                 smld = @test_logs (:warn, said) load(write("old.mat", s))
                 @test all(positions(smld) .≈ (x, y))
-                # Saved again, it is by the new rule and marked
+                # Saved again, it is by the new rule and has the field SMLMio
                 save_smite(smld, dir, "again.mat")
                 again = @test_logs load(SmiteSMD(dir, "again.mat"))
                 @test all(positions(again) .≈ (x, y))
             end
             # By SMITE's rule, without a warning: SMITE's data that they loaded and saved, a file without
-            # one of the fields they wrote, and a marked file
+            # one of the fields they wrote, and one with the field SMLMio
             byrule = (x .- px / 2, y .- px / 2)
             smite = merge(old, Dict("DriftX" => zeros(5, 1), "ZOffset" => zeros(0, 0)))
             matlab = Dict{String,Any}(k => v isa Vector ? col(v) : v for (k, v) in old)
             fewer = filter(kv -> first(kv) != "NDims", old)
-            for smd in (write("smite.mat", smite), write("fewer.mat", fewer), write("marked.mat", old; SMLMio="0.1.2"))
+            for smd in (write("smite.mat", smite), write("fewer.mat", fewer), write("marked.mat", merge(old, Dict("SMLMio" => "0.1.2"))))
                 @test all(positions(@test_logs load_smite_2d(smd)) .≈ byrule)
             end
             # The same fields as MATLAB writes them (two dimensions): SMITE's rule, with a warning, since
@@ -193,7 +193,20 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             smld = @test_logs (:warn, again) load_smite_2d(write("matlab.mat", matlab))
             @test all(positions(smld) .≈ byrule)
             save_smite(smld, dir, "fresh.mat")
-            @test matread(joinpath(dir, "fresh.mat"))["SMLMio"] == string(pkgversion(SMLMio))
+            fresh = matread(joinpath(dir, "fresh.mat"))
+            @test collect(keys(fresh)) == ["SMD"] && fresh["SMD"]["SMLMio"] == string(pkgversion(SMLMio))
+            # The field belongs to its own SMD: an old SMD in one file with a new one is still an old one,
+            # under any name, and beside a variable SMLMio too
+            beside = write("beside.mat", fresh["SMD"]; OldSMD=old, SMLMio="0.1.2")
+            @test all(positions(@test_logs load_smite_2d(beside)) .≈ byrule)
+            smld = @test_logs (:warn, said) load_smite_2d(SmiteSMD(dir, "beside.mat", "OldSMD"))
+            @test all(positions(smld) .≈ (x, y))
+            # It is not metadata: a load leaves it out, and a save writes this version's own
+            smld = load_smite_2d(beside)
+            @test !haskey(smld.metadata, "SMLMio")
+            smld.metadata["SMLMio"] = "mine"
+            save_smite(smld, dir, "mine.mat")
+            @test matread(joinpath(dir, "mine.mat"))["SMD"]["SMLMio"] == string(pkgversion(SMLMio))
         end
     end
 

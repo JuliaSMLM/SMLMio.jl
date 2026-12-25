@@ -5,8 +5,8 @@ Save an SMLD as an `SMD` variable in a SMITE `.mat` file (MATLAB v7.3), which th
 
 Positions convert from µm to SMITE's pixels, (1, 1) the camera's corner:
 `X = (x - x_edge) / pixel_size + 1` and `X_SE = σ_x / pixel_size` (the same for `y`), with
-`x_edge` the camera's first pixel edge. `Z` and `Z_SE` are µm in both. The file holds no `SMF`; a
-second variable, `SMLMio`, holds SMLMio's version.
+`x_edge` the camera's first pixel edge. `Z` and `Z_SE` are µm in both. The file holds no `SMF`; the
+`SMD` field `SMLMio` holds SMLMio's version.
 Which fields are written, which are dropped and what a load gives back are on the
 [SMITE files](@ref) page.
 
@@ -158,6 +158,7 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
     s["YSize"] = Float64(ny)
     s["PixelSize"] = pxw
     s["NDims"] = zcols === nothing ? 2.0 : 3.0
+    s[_SMLMIO_MARK] = string(pkgversion(@__MODULE__))
 
     md = _smite_metadata(smld.metadata)
 
@@ -321,7 +322,7 @@ function _write_smd(target::String, s; rename=_rename, lookup=ispath)
     end
     tmp, mode = _new_beside(path)
     try
-        matwrite(tmp, Dict("SMD" => s, _SMLMIO_MARK => string(pkgversion(@__MODULE__))))
+        matwrite(tmp, Dict("SMD" => s))
         mode === nothing || chmod(tmp, mode)
     catch
         _best_effort(() -> rm(tmp; force=true))
