@@ -112,8 +112,9 @@ function save_smite(smld::AbstractSMLD, filepath::AbstractString, filename::Abst
     end
     fx, fy = Vector{Float64}(ex), Vector{Float64}(ey)
     x0, y0 = fx[1], fy[1]
-    px = fx[2] - fx[1]
-    pxw = _smite_pixel_size("save_smite", "the camera's pixel size", eltype(ex) === Float32 ? Float32(px) : px)
+    # The pixel size is the camera's along the axis with more pixels, which fixes it most closely
+    px = get_pixel_sizes(cam)[nx >= ny ? 1 : 2]
+    pxw = _smite_pixel_size("save_smite", "the camera's pixel size", px)
     rebuilt = _smite_camera("save_smite", nx, ny, pxw)
     pxf = Float64(pxw)
     same(f, re) = all(k -> abs((f[k] - f[1]) - Float64(re[k])) <= pxf / 1000, eachindex(f))
