@@ -910,6 +910,18 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
     end
 end
 
+@testset "the mean photons shown are right for large tables and narrow floats" begin
+    # Summed in the emitters' type, the first shows 1007.8, the second 1234.6 and the Float16 one Inf
+    shown(smld) = match(r"Mean photons: (.*)", sprint(show, MIME("text/plain"), smld))[1]
+    cam = IdealCamera(1:64, 1:64, 0.1)
+    table(E, photons, n) = SmiteSMLD{Float64,E}(fill(E(1, 1, photons, 5, 0.02, 0.02, 30, 0.5), n), cam, 1, 1, Dict{String,Any}())
+    for (T, n, photons) in ((Float32, 10^6, 1000), (Float32, 10^6, 1234.5), (Float16, 100, 1000),
+                            (Float64, 10, 1000), (BigFloat, 3, 1000))
+        @test shown(table(Emitter2DFit{T}, photons, n)) == string(float(photons))
+    end
+    @test shown(table(Emitter2DFit{Float32}, 1000, 0)) == "N/A"
+end
+
 @testset "loader errors name what is wrong" begin
     mktempdir() do dir
         # FrameNum, DatasetNum and ConnectID become Int: an ArgumentError naming the field, not an InexactError

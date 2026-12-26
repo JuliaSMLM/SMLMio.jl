@@ -59,6 +59,10 @@ Fixed:
   (from `split`, say) is saved as a string; it stopped the save.
 - `save_smite` warns when a loaded file's `DriftX`, `DriftY` or `DriftZ` does not have the saved
   data's frames and datasets, as after `merge_smld` of two files, which keeps the first file's drift.
+- The mean photon count shown for a `SmiteSMLD` at the REPL is right for large tables of `Float32`
+  emitters, and for `Float16` ones. It was summed in the emitters' own type: a million `Float32`
+  emitters of 1000 photons showed 1007.8. The stored photons were right, and the loaders' emitters,
+  which are `Float64`, were not affected.
 
 ## 0.1.1 (2026-12-01)
 
