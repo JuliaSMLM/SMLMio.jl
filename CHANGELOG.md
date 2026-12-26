@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.2 (unreleased)
+## 0.1.2 (2026-12-25)
 
 Changed:
 
@@ -16,13 +16,30 @@ Changed:
 
 Fixed:
 
+- Positions from SMITE files, and the positions `save_smite` writes, were half a pixel off in `x` and
+  in `y`. SMITE's fit puts the camera's corner at (1, 1) and the center of the first pixel at
+  (1.5, 1.5); 0.1.0 and 0.1.1 took (1, 1) as the center of the first pixel. The loaders now give
+  `x = (X - 1) * PixelSize`, half a pixel less than before, and `save_smite` writes
+  `X = (x - x_edge) / pixel_size + 1`, half a pixel more. Distances between localizations, the
+  uncertainties and a save followed by a load do not change; positions on camera images do. A file
+  0.1.0 or 0.1.1 saved from localizations made in Julia is recognized and read by the old rule, with
+  a warning, so it loads as it was saved. Files in which those versions mixed SMITE's data and data
+  made in Julia, and files of data made in Julia that MATLAB then saved again, can still load half a
+  pixel off, some without a warning: the guide lists them
+  ([SMITE files](docs/src/guide/smite.md)). A file this version saves loads half a pixel larger with
+  0.1.0 and 0.1.1. `save_smite` now writes its version as a field `SMLMio` of the `SMD`. Checked
+  against SMITE's own compiled fit on spots at known places, and on real recordings with their SMITE
+  results.
+- Documentation: for a recording the MATLAB software wrote, `x` and `y` of SMITE's results are
+  exchanged relative to the images `load_mic_h5` returns; the guide now says so and how to look a
+  localization up in the images ([SMITE files](docs/src/guide/smite.md)).
 - `smart_h5_to_array` with a `max_frames` below 1 returns an empty `(ny, nx, 0)` stack of the
   file's element type without reading, as 0.1.1 said it does; with HDF5.jl 0.16.10 the read of no
   frames failed.
-- With SMLMCore 0.1.1, a SMITE file whose image size and pixel size give camera edges that cannot
-  be represented (not finite, or rounding onto each other in `Float32`) is again SMLMio's
+- With SMLMCore 0.1.1 and later, a SMITE file whose image size and pixel size give camera edges that
+  cannot be represented (not finite, or rounding onto each other in `Float32`) is again SMLMio's
   `ArgumentError` naming the file, the image size and the pixel size, from the loaders and from
-  `save_smite`. SMLMCore 0.1.1's `IdealCamera` throws an `InexactError` for such edges itself,
+  `save_smite`. SMLMCore's `IdealCamera` throws an `InexactError` for such edges itself since 0.1.1,
   which reached the caller.
 - `save_smite` saves a `Float32` camera cropped from a larger one. It took the pixel size from the
   first pixel's width, which away from 0 is off by the rounding of the edges, and could refuse
@@ -31,6 +48,22 @@ Fixed:
   closer to the camera's, and `X`, `Y` and their standard errors to match; for a whole
   `SCMOSCamera` the difference is at most rounding in the last digit or two, and a whole
   `IdealCamera` is written as before. SMLMio now needs SMLMCore 0.1.2.
+- MIC data blocks are read in the order of their numbers. They were sorted as text, so in a file with
+  `Data9999` and `Data10000`, or with numbers without leading zeros, blocks came in the wrong order
+  without a warning.
+- An image stored beside a MIC file's data blocks under a name such as `DataMean` or `Data0001_old` is
+  no longer read as part of the recording. Every name that starts with `Data` was taken for a block, so
+  a mean image became the last frame of the stack without a warning. Only `Data` and a number is a block
+  now, for the calibration readers too; `load_mic_h5` and `load_mic_h5_info` warn about the others.
+- `save_smite` writes an array of strings of different lengths in the metadata as a cell, so none is
+  padded; with MAT 0.12 and later they came back padded with blanks to one length. A `SubString`
+  (from `split`, say) is saved as a string; it stopped the save.
+- `save_smite` warns when a loaded file's `DriftX`, `DriftY` or `DriftZ` does not have the saved
+  data's frames and datasets, as after `merge_smld` of two files, which keeps the first file's drift.
+- The mean photon count shown for a `SmiteSMLD` at the REPL is right for large tables of `Float32`
+  emitters, and for `Float16` ones. It was summed in the emitters' own type: a million `Float32`
+  emitters of 1000 photons showed 1007.8. The stored photons were right, and the loaders' emitters,
+  which are `Float64`, were not affected.
 
 ## 0.1.1 (2026-12-01)
 

@@ -109,7 +109,7 @@ function _legacy_compare(smld)
         end
         new = matread(joinpath(dir, "new.mat"))["SMD"]
         px = smld.camera.pixel_edges_x[2] - smld.camera.pixel_edges_x[1]
-        pixels = Dict("X" => v -> v ./ px .+ 0.5, "Y" => v -> v ./ px .+ 0.5,
+        pixels = Dict("X" => v -> v ./ px .+ 1, "Y" => v -> v ./ px .+ 1,
                       "X_SE" => v -> v ./ px, "Y_SE" => v -> v ./ px)
         same(k) = !haskey(pixels, k) ? isequal(new[k], old[k]) :
                   size(new[k]) == size(old[k]) && (isempty(old[k]) || new[k] ≈ pixels[k](old[k]))
@@ -169,7 +169,7 @@ end
             # 0.7.0 saved mixed data without Z; it still does, and now says so.
             @test_logs (:warn, r"mixed 2D/3D") save_smite(mixed, dir, "mixed.mat")
             smd = matread(joinpath(dir, "mixed.mat"))["SMD"]
-            @test vec(smd["X"]) ≈ [10.5, 10.5]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 10.5
+            @test vec(smd["X"]) ≈ [11.0, 11.0]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 11
             @test !haskey(smd, "Z")
             @test !haskey(smd, "Z_SE")
             @test_logs save_smite(empty_s, dir, "empty.mat")
@@ -257,7 +257,7 @@ end
             sf = SmiteSMLD{Float64,ForeignZNoSigmaZ{Float64}}([fz, fz], cam, 1, 1, Dict{String,Any}())
             @test_logs (:warn, r"3D emitters") save_smite(sf, dir, "fz.mat")
             smd = matread(joinpath(dir, "fz.mat"))["SMD"]
-            @test vec(smd["X"]) ≈ [10.5, 10.5]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 10.5
+            @test vec(smd["X"]) ≈ [11.0, 11.0]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 11
             @test !haskey(smd, "Z")
             @test !haskey(smd, "Z_SE")
             # Mixed with 3D fits, or empty, it still saves as in 0.7.0: no Z.
@@ -275,7 +275,7 @@ end
             sh = SmiteSMLD{Float64,HiddenZLoc{Float64}}([hz, hz], cam, 1, 1, Dict{String,Any}())
             @test_logs save_smite(sh, dir, "hz.mat")
             smd = matread(joinpath(dir, "hz.mat"))["SMD"]
-            @test vec(smd["X"]) ≈ [10.5, 10.5]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 10.5
+            @test vec(smd["X"]) ≈ [11.0, 11.0]   # x = 1.0 µm with 0.1 µm pixels: SMITE X = 11
             @test !haskey(smd, "Z")
             @test !haskey(smd, "Z_SE")
         end
@@ -283,10 +283,10 @@ end
 
     @testset "save_smite against 0.7.0" begin
         # Where 0.7.0 saved, save_smite saves too, keeping every 0.7.0 key and value (positions in
-        # SMITE's pixels); it adds the camera's NDims, PixelSize, XSize and YSize, and Z and Z_SE
+        # SMITE's pixels); it adds the camera's NDims, PixelSize, XSize and YSize, SMLMio's version, and Z and Z_SE
         # for non-empty 3D data whose z and σ_z are real numbers a double holds exactly (single
         # when all Float32, otherwise double).
-        camkeys = ["NDims", "PixelSize", "XSize", "YSize"]
+        camkeys = ["NDims", "PixelSize", "SMLMio", "XSize", "YSize"]
         cam = IdealCamera(1:64, 1:64, 0.1)
         A = SMLMCore.AbstractEmitter
         sm(v) = SmiteSMLD{Float64,eltype(v)}(v, cam, 1, 1, Dict{String,Any}())
@@ -803,7 +803,7 @@ end
         cam32 = IdealCamera(1:64, 1:64, 0.125f0)
         x = 1 + 2.0^-25
         save_smite(AnyCountSMLD([_anyloc(x=x)], cam32, 1, 1, Dict{String,Any}()), dir, "exact.mat")
-        @test matread(joinpath(dir, "exact.mat"))["SMD"]["X"] === 8.500000238418579
+        @test matread(joinpath(dir, "exact.mat"))["SMD"]["X"] === 9.000000238418579
         @test load_smite_2d(SmiteSMD(dir, "exact.mat")).emitters[1].x === x
         # A finite position whose pixel coordinate a single cannot hold is an ArgumentError
         e32 = Emitter2DFit{Float32}(floatmax(Float32), 1.0f0, 1000.0f0, 10.0f0, 0.01f0, 0.01f0, 50.0f0, 2.0f0)
@@ -844,8 +844,8 @@ end
             @test smd["PixelSize"] isa Float32
             # Within the thousandth of a pixel the edges are held to
             @test smd["PixelSize"] * (maximum(length, (rx, ry)) - 1) ≈ p * (maximum(length, (rx, ry)) - 1) atol=p/1000
-            @test smd["X"] ≈ length(rx) - 1.5 atol=2e-3
-            @test smd["Y"] ≈ length(ry) - 1.5 atol=2e-3
+            @test smd["X"] ≈ length(rx) - 1 atol=2e-3
+            @test smd["Y"] ≈ length(ry) - 1 atol=2e-3
             back = load_smite_2d(SmiteSMD(dir, "crop.mat"))
             @test length(back.camera.pixel_edges_x) == length(rx) && length(back.camera.pixel_edges_y) == length(ry)
             @test back.emitters[1].x ≈ x - edges[first(rx)] atol=p/1000
@@ -866,7 +866,7 @@ end
         e8 = Emitter2DFit{Float64}(-50.0, 0.5, 1000.0, 10.0, 0.01, 0.01, 50.0, 2.0)
         @test_logs (:warn, r"first pixel edge is at") save_smite(SMLMCore.BasicSMLD([e8], int8, 1, 1), dir, "int8.mat")
         smd = matread(joinpath(dir, "int8.mat"))["SMD"]
-        @test smd["XSize"] == 200 && smd["YSize"] == 1 && smd["PixelSize"] === 1.0 && smd["X"] === 50.5
+        @test smd["XSize"] == 200 && smd["YSize"] == 1 && smd["PixelSize"] === 1.0 && smd["X"] === 51.0
         # A Float64 camera away from 0 keeps its pitch as one Float64 subtraction gives it
         cam64 = IdealCamera([10000.0, 10000.1], [10000.0, 10000.1])
         @test_logs (:warn, r"first pixel edge") save_smite(SMLMCore.BasicSMLD([em], cam64, 1, 1), dir, "p64.mat")
@@ -968,6 +968,26 @@ end
         smd = matread(joinpath(dir, "mdz3rows.mat"))["SMD"]
         @test smd["NDims"] == 2 && vec(smd["Z"]) == [1.0, 2.0, 3.0]
     end
+end
+
+@testset "strings of different lengths come back as they were" begin
+    mktempdir() do dir
+        e = Emitter2DFit{Float64}(1.0, 1.0, 1000.0, 10.0, 0.01, 0.01, 50.0, 2.0)
+        md = Dict{String,Any}("names" => ["a", "bcd", ""], "same" => ["ab", "cd"], "parts" => split("x,yz", ","),
+                              "part" => split("x,yz", ",")[2], "nested" => Dict{String,Any}("names" => ["µ", "nm "]),
+                              "row" => ["ab" "cde"])
+        save_smite(SMLMCore.BasicSMLD([e], IdealCamera(1:8, 1:8, 0.1), 1, 1, md), dir, "s.mat")
+        back = load_smite_2d(SmiteSMD(dir, "s.mat")).metadata
+        text(v) = string.(v)      # MAT 0.10 reads text of one letter as a Char
+        @test text(back["names"][1:2]) == ["a", "bcd"] && isempty(back["names"][3])
+        @test back["same"] == ["ab", "cd"]
+        @test text(back["parts"]) == ["x", "yz"] && back["part"] == "yz"
+        @test text(back["nested"]["names"]) == ["µ", "nm "]
+        @test back["row"] == ["ab" "cde"]
+    end
+    # The lengths MAT pads to are in UTF-16 units, of which 𝜇 takes two (MAT 0.10 cannot write it)
+    @test SMLMio._mat_writable(["𝜇m", "nm"]) isa Vector{Any}
+    @test SMLMio._mat_writable(["𝜇", "nm"]) isa Vector{String}
 end
 
 @testset "save_smite keeps the MATLAB class of other metadata" begin

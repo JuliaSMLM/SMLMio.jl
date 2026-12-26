@@ -96,6 +96,36 @@ function _smite_camera(where, xsize, ysize, px)
     return camera
 end
 
+# SMITE's X (and Y) at the camera's corner, the outer edge of the first pixel, whose center is at 1.5.
+# SMITE's fit gives a position from the edge of its box, pixel ii covering ii to ii + 1 (the integral
+# in kernel_IntGauss1D, GPUgaussLib.cuh), and genLocalizations.m adds the box's first pixel, counted
+# from 1. Its simulator (gaussBlobImage.m) draws by the same rule.
+const _SMITE_CORNER = 1
+
+# The field of SMD in which save_smite writes SMLMio's version: such an SMD counts from that corner.
+# It is in the SMD, not beside it, so that it stays with its data when a file is put together from several.
+const _SMLMIO_MARK = "SMLMio"
+
+# 0.1.0 and 0.1.1 put the corner at (0.5, 0.5) and wrote no mark. That rule was right only for files they
+# saved from positions made in Julia; data loaded from SMITE went back to SMITE's own X and Y.
+const _OLD_CORNER = 0.5
+const _OLD_SAVE_FIELDS = ("X", "Y", "X_SE", "Y_SE", "Photons", "Photons_SE", "Bg", "Bg_SE", "FrameNum",
+    "DatasetNum", "ConnectID", "NFrames", "NDatasets", "XSize", "YSize", "PixelSize", "NDims")
+
+# Whether an SMD can be one 0.1.0 or 0.1.1 saved from positions made in Julia: it has no mark and every field
+# they wrote, and not both DriftX and ZOffset, which SMITE always writes and a load and a save keep.
+_smite_old_fields(s) = !haskey(s, _SMLMIO_MARK) && all(k -> haskey(s, k), _OLD_SAVE_FIELDS) &&
+    !(haskey(s, "DriftX") && haskey(s, "ZOffset"))
+
+# Whether X is stored as MAT writes a Julia vector, with one HDF5 dimension; MATLAB writes two.
+function _julia_columns(path, varname)
+    HDF5.ishdf5(path) || return false
+    return h5open(path, "r") do f
+        x = f["$varname/X"]
+        x isa Dataset && ndims(x) == 1
+    end
+end
+
 # Per-localization fields every SMITE fit writes; a file without one of them cannot be loaded.
 const _SMITE_REQUIRED = ["X", "Y", "Photons", "Bg", "X_SE", "Y_SE", "FrameNum"]
 const _SMITE_REQUIRED_3D = ["Z", "Z_SE"]
@@ -103,9 +133,9 @@ const _SMITE_REQUIRED_3D = ["Z", "Z_SE"]
 # older SMITE versions wrote with one value per dataset (Photons_SE, Bg_SE). Such a field loads as
 # its default here, and its raw value stays in the metadata.
 const _SMITE_OPTIONAL = ("Photons_SE" => NaN, "Bg_SE" => NaN, "DatasetNum" => 1, "ConnectID" => 0)
-# Metadata entries the loaders make; save_smite never writes them, and a file field of one of
-# these names is not loaded.
-const _SMITE_LOADER_KEYS = ("original_file", "data_size", "pixel_size", "smite_defaulted_fields",
+# Metadata entries the loaders make, and save_smite's mark; save_smite never writes a metadata entry
+# of one of these names, and a file field of one is not loaded.
+const _SMITE_LOADER_KEYS = (_SMLMIO_MARK, "original_file", "data_size", "pixel_size", "smite_defaulted_fields",
     "smite_per_localization_fields", "smite_row_frames", "smite_row_photons", "complex_fields_removed",
     "complex_fields", "original_emitter_count", "removed_emitter_count")
 # The SMD fields SMITE stacks with one value per localization (catSMD.m's StackableFields).
@@ -131,6 +161,19 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
 
     haskey(s, "X") || throw(ArgumentError("$where has no X field"))
     n = _smite_length(s["X"])
+    corner = _SMITE_CORNER
+    if n > 0 && _smite_old_fields(s)
+        half = "half of metadata[\"pixel_size\"]"
+        if _julia_columns(p, smd.varname)
+            corner = _OLD_CORNER
+            @warn("$where looks like a file SMLMio 0.1.0 or 0.1.1 saved from localizations made in Julia, and loads by " *
+                  "those versions' rule for positions. If the localizations came from SMITE, subtract $half from x and " *
+                  "y. Then save it again to be rid of this warning")
+        else
+            @warn("$where has the fields SMLMio writes and not SMITE's others, and loads by SMITE's rule for positions. " *
+                  "If SMLMio 0.1.0 or 0.1.1 saved it before MATLAB did, add $half to x and y")
+        end
+    end
 
     # Per-localization columns
     cols = Dict{String,Vector}()
@@ -217,14 +260,14 @@ function _load_smite(smd::SmiteSMD, three_d::Bool, pixel_size)
             "$where: $key must hold whole numbers an Int holds, but row $(rows[bad]) is $(cols[key][rows[bad]])"))
     end
 
-    # SMITE stores X, Y and their standard errors in pixels, with (1, 1) the center of the top-left
-    # pixel; SMLMCore's positions are microns from the camera's corner. Z and Z_SE are microns in both.
+    # SMITE stores X, Y and their standard errors in pixels, with (1, 1) the camera's corner
+    # (_SMITE_CORNER); SMLMCore's positions are microns from that corner. Z and Z_SE are microns in both.
     f(key, i) = Float64(real(cols[key][i]))
     E = three_d ? Emitter3DFit{Float64} : Emitter2DFit{Float64}
     emitters = Vector{E}(undef, length(valid_indices))
     for (new_idx, i) in enumerate(valid_indices)
-        x = (f("X", i) - 0.5) * px
-        y = (f("Y", i) - 0.5) * px
+        x = (f("X", i) - corner) * px
+        y = (f("Y", i) - corner) * px
         σ_x = f("X_SE", i) * px
         σ_y = f("Y_SE", i) * px
         kw = (frame=Int(cols["FrameNum"][i]), dataset=Int(cols["DatasetNum"][i]),
@@ -299,12 +342,19 @@ _is_ndims3(v) = _smite_length(v) == 1 && first(v) isa Number && first(v) == 3
 
 Load a 2D SMITE SMD into a [`SmiteSMLD`](@ref) of `Emitter2DFit{Float64}`.
 
-SMITE stores `X`, `Y`, `X_SE` and `Y_SE` in pixels, with (1, 1) the center of the top-left pixel.
-They load in µm from the camera's corner: `x = (X - 0.5) * PixelSize`,
-`σ_x = X_SE * PixelSize`. The camera is an `IdealCamera` of `XSize` by `YSize` pixels:
+SMITE stores `X`, `Y`, `X_SE` and `Y_SE` in pixels, with (1, 1) the camera's corner and (1.5, 1.5)
+the center of the top-left pixel.
+They load in µm from the camera's corner: `x = (X - 1) * PixelSize`,
+`σ_x = X_SE * PixelSize`. A file SMLMio 0.1.0 or 0.1.1 saved from localizations made in Julia loads
+by the rule those versions used, half a pixel more, with a warning. The camera is an `IdealCamera` of
+`XSize` by `YSize` pixels:
 `IdealCamera{Float32}` for a MATLAB single `PixelSize`, otherwise `IdealCamera{Float64}`. How
 the loaders treat empty and per-dataset fields, and what is kept in the metadata, is on the
 [SMITE files](@ref) page.
+
+For a recording the MATLAB software wrote, `x` and `y` are exchanged relative to the images
+[`load_mic_h5`](@ref) returns, which SMITE fitted unturned: see
+[Positions on a recording's images](@ref).
 
 # Arguments
 - `smd::SmiteSMD`: the file and variable to load.

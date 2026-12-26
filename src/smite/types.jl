@@ -92,6 +92,12 @@ function format_with_commas(n::Integer)
     return replace(string(n), r"(?<=[0-9])(?=(?:[0-9]{3})+(?![0-9]))" => ",")
 end
 
+# Mean of the emitters' photons, for display. Float32 and Float16 values are summed in Float64: a
+# Float32 sum of a million emitters of 1000 photons is off by 0.8 %, and a Float16 sum overflows.
+_mean_photons(emitters) = sum(_sum_value(e.photons) for e in emitters) / length(emitters)
+_sum_value(x::Union{Float16,Float32}) = Float64(x)
+_sum_value(x) = x
+
 # Show method for SmiteSMLD
 function Base.show(io::IO, ::MIME"text/plain", smld::SmiteSMLD{T,E}) where {T,E}
     n_emitters = length(smld.emitters)
@@ -103,8 +109,7 @@ function Base.show(io::IO, ::MIME"text/plain", smld::SmiteSMLD{T,E}) where {T,E}
     
     # Find mean photons per emitter
     if n_emitters > 0
-        mean_photons = sum(e.photons for e in smld.emitters) / n_emitters
-        mean_photons = round(mean_photons, digits=1)
+        mean_photons = round(_mean_photons(smld.emitters), digits=1)
     else
         mean_photons = "N/A"
     end

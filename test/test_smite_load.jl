@@ -2,6 +2,7 @@
 # n x 1, scalars Float64, fields SMITE did not compute 0 x 0.
 using SMLMio, Test
 using SMLMCore: SMLMCore, IdealCamera, BasicSMLD, Emitter2DFit, Emitter3DFit, get_pixel_centers
+using HDF5: HDF5
 using MAT: matread, matwrite
 
 col(v) = reshape(collect(v), :, 1)
@@ -48,7 +49,7 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
 
 @testset "SMITE loading" begin
     @testset "pixels load as microns" begin
-        # SMITE: X, Y, X_SE, Y_SE in pixels, (1, 1) the center of the top-left pixel; Z, Z_SE microns.
+        # SMITE: X, Y, X_SE, Y_SE in pixels, (1, 1) the camera's corner; Z, Z_SE microns.
         mktempdir() do dir
             px = 0.108
             for three_d in (false, true)
@@ -57,8 +58,8 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
                 smd = write_smd(dir, "units$three_d.mat", s)
                 smld = three_d ? load_smite_3d(smd) : load_smite_2d(smd)
                 es = smld.emitters
-                @test [e.x for e in es] ≈ (vec(s["X"]) .- 0.5) .* px
-                @test [e.y for e in es] ≈ (vec(s["Y"]) .- 0.5) .* px
+                @test [e.x for e in es] ≈ (vec(s["X"]) .- 1) .* px
+                @test [e.y for e in es] ≈ (vec(s["Y"]) .- 1) .* px
                 @test [e.σ_x for e in es] ≈ vec(s["X_SE"]) .* px
                 @test [e.σ_y for e in es] ≈ vec(s["Y_SE"]) .* px
                 @test [e.photons for e in es] ≈ vec(s["Photons"])
@@ -69,15 +70,143 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
                 edges = smld.camera.pixel_edges_x
                 @test all(e -> edges[1] <= e.x <= edges[end], es)
             end
-            # The center of SMITE's pixel (1, 1) is the center of the camera's first pixel.
+            # The center of the camera's first pixel is SMITE's (1.5, 1.5).
             s = smite_smd(2; pixel_size=px)
-            s["X"] = col(Float32[1, 64]); s["Y"] = col(Float32[1, 64])
+            s["X"] = col(Float32[1.5, 64.5]); s["Y"] = col(Float32[1.5, 64.5])
             smld = load_smite_2d(write_smd(dir, "corner.mat", s))
             cx, cy = get_pixel_centers(smld.camera)
             @test smld.emitters[1].x ≈ cx[1]
             @test smld.emitters[1].y ≈ cy[1]
             @test smld.emitters[2].x ≈ cx[end]
             @test smld.emitters[2].y ≈ cy[end]
+        end
+    end
+
+    @testset "a spot lies where its recording's images show it" begin
+        # A spot at (X, Y) drawn as SMITE's fit and simulator model it: in the array SMITE fits, X along
+        # the second dimension, the pixel of index k (from 1) covers k to k + 1. The same array goes into
+        # a MIC file, stored [y, x] (tagged) or [x, y] (untagged, as MATLAB wrote it). The loaded
+        # position must be the centroid of the loaded image, whose pixel centers are SMLMCore's, and the
+        # guide's pixel ("Positions on a recording's images") the brightest one.
+        gauss(k, m) = sum(u -> exp(-(k + u - m)^2 / (2 * 1.3^2)), 0.005:0.01:0.995) / 100
+        ny, nx, px, X, Y = 31, 45, 0.1, 30.8, 12.3
+        stored = [round(UInt16, 6000 * gauss(r, Y) * gauss(c, X)) for r in 1:ny, c in 1:nx, _ in 1:1]
+        s = smite_smd(1; pixel_size=px)
+        s["X"], s["Y"], s["XSize"], s["YSize"] = X, Y, Float64(nx), Float64(ny)
+        mktempdir() do dir
+            smld = load_smite_2d(write_smd(dir, "spot.mat", s))
+            e = smld.emitters[1]
+            for tag in ("y,x,frame", nothing)
+                raw = joinpath(dir, "raw-$(tag === nothing).h5")
+                HDF5.h5open(raw, "w") do f
+                    f["Channel01/Zposition001/Data0001"] = stored
+                    tag === nothing || (HDF5.attrs(f["Channel01/Zposition001/Data0001"])["dimension_order"] = tag)
+                end
+                images, _ = load_mic_h5(raw)
+                im = Float64.(images[:, :, 1])
+                cx, cy = get_pixel_centers(IdealCamera(size(im, 2), size(im, 1), px))
+                centroid = (sum(im .* cx') / sum(im), sum(im .* cy) / sum(im))
+                at = tag === nothing ? (e.y, e.x) : (e.x, e.y)     # exchanged for frames stored [x, y]
+                @test all(abs.(centroid .- at) .< px / 100)
+                row, column = tag === nothing ? (e.x, e.y) : (e.y, e.x)
+                @test Tuple(argmax(im)) == (ceil(Int, row / px), ceil(Int, column / px))
+            end
+        end
+    end
+
+    @testset "the guide's way from a localization to its pixel" begin
+        # One spot in frames 2, 4 and 6 of two blocks, fitted by SMITE in those frames and in a region that
+        # starts at row 5, column 9, then drift corrected: X and Y count from the region, less the drift.
+        ny, nx, px, row1, column1, frame1, step = 31, 45, 0.1, 5, 9, 2, 2
+        spots = [(20, 30), (12, 17), (9, 40), (25, 22), (14, 33), (27, 11)]     # row, column as stored
+        drift = [0.0 3.4; 1.7 -2.3; -1.2 4.1]                                   # frame by dataset
+        stored = [zeros(UInt16, ny, nx, 6) for _ in 1:2]
+        s = smite_smd(6; pixel_size=px, xsize=30.0, ysize=25.0)
+        frame, dataset = repeat(1:3, 2), repeat(1:2; inner=3)
+        for (n, (r, c)) in enumerate(spots)
+            stored[dataset[n]][r, c, 2frame[n]] = 100 + n
+            s["Y"][n] = r + 0.5 - (row1 - 1) - 2drift[frame[n], dataset[n]]
+            s["X"][n] = c + 0.5 - (column1 - 1) - drift[frame[n], dataset[n]]
+        end
+        merge!(s, Dict("FrameNum" => col(Float64.(frame)), "DatasetNum" => col(Float64.(dataset)), "NFrames" => 3.0,
+                       "NDatasets" => 2.0, "DriftX" => drift, "DriftY" => 2drift))
+        mktempdir() do dir
+            smld = load_smite_2d(write_smd(dir, "region.mat", s))
+            for tag in ("y,x,frame", nothing)
+                raw = joinpath(dir, "region-$(tag === nothing).h5")
+                HDF5.h5open(raw, "w") do f
+                    for d in 1:2
+                        name = "Channel01/Zposition001/Data000$d"
+                        f[name] = stored[d]
+                        tag === nothing || (HDF5.attrs(f[name])["dimension_order"] = tag)
+                    end
+                end
+                images, dataset_indices = load_mic_h5(raw)
+                px, DriftX, DriftY = (smld.metadata[key] for key in ("pixel_size", "DriftX", "DriftY"))
+                found = map(smld.emitters) do e
+                    X = e.x / px + (isempty(DriftX) ? 0 : DriftX[e.frame, e.dataset])
+                    Y = e.y / px + (isempty(DriftY) ? 0 : DriftY[e.frame, e.dataset])
+                    i, j = ceil(Int, Y) + row1 - 1, ceil(Int, X) + column1 - 1
+                    k = findfirst(==(e.dataset), dataset_indices) + frame1 - 1 + (e.frame - 1) * step
+                    tag === nothing ? images[j, i, k] : images[i, j, k]
+                end
+                @test found == 100 .+ (1:6)
+            end
+        end
+    end
+
+    @testset "files 0.1.0 and 0.1.1 saved load as they were saved" begin
+        # What those versions wrote for data made in Julia: X = x / px + 0.5, columns as Julia vectors
+        # (one HDF5 dimension), these fields and not the field SMLMio
+        px, x, y = 0.1, [1.05, 2.05], [3.05, 0.05]
+        old = Dict{String,Any}("X" => x ./ px .+ 0.5, "Y" => y ./ px .+ 0.5, "X_SE" => [0.2, 0.2], "Y_SE" => [0.3, 0.3],
+            "Photons" => [900.0, 800.0], "Photons_SE" => [30.0, 30.0], "Bg" => [5.0, 5.0], "Bg_SE" => [0.5, 0.5],
+            "FrameNum" => [1.0, 2.0], "DatasetNum" => [1.0, 1.0], "ConnectID" => [0.0, 0.0], "NFrames" => 5.0,
+            "NDatasets" => 1.0, "XSize" => 64.0, "YSize" => 48.0, "PixelSize" => px, "NDims" => 2.0)
+        said = r"looks like a file SMLMio 0.1.0 or 0.1.1 saved from localizations made in Julia"
+        positions(smld) = ([e.x for e in smld.emitters], [e.y for e in smld.emitters])
+        mktempdir() do dir
+            write(name, s; others...) = (matwrite(joinpath(dir, name), Dict("SMD" => s, (string(k) => v for (k, v) in others)...)); SmiteSMD(dir, name))
+            z = merge(old, Dict("Z" => [0.1, 0.2], "Z_SE" => [0.04, 0.04], "NDims" => 3.0))
+            more = merge(old, Dict("analysis_date" => "today"))
+            drift = merge(old, Dict("DriftX" => zeros(5, 1)))      # a field of SMITE's, but not both it always writes
+            for (load, s) in ((load_smite_2d, old), (load_smite_2d, more), (load_smite_2d, drift), (load_smite_3d, z))
+                smld = @test_logs (:warn, said) load(write("old.mat", s))
+                @test all(positions(smld) .≈ (x, y))
+                # Saved again, it is by the new rule and has the field SMLMio
+                save_smite(smld, dir, "again.mat")
+                again = @test_logs load(SmiteSMD(dir, "again.mat"))
+                @test all(positions(again) .≈ (x, y))
+            end
+            # By SMITE's rule, without a warning: SMITE's data that they loaded and saved, a file without
+            # one of the fields they wrote, and one with the field SMLMio
+            byrule = (x .- px / 2, y .- px / 2)
+            smite = merge(old, Dict("DriftX" => zeros(5, 1), "ZOffset" => zeros(0, 0)))
+            matlab = Dict{String,Any}(k => v isa Vector ? col(v) : v for (k, v) in old)
+            fewer = filter(kv -> first(kv) != "NDims", old)
+            for smd in (write("smite.mat", smite), write("fewer.mat", fewer), write("marked.mat", merge(old, Dict("SMLMio" => "0.1.2"))))
+                @test all(positions(@test_logs load_smite_2d(smd)) .≈ byrule)
+            end
+            # The same fields as MATLAB writes them (two dimensions): SMITE's rule, with a warning, since
+            # MATLAB may have saved an old file again
+            again = r"has the fields SMLMio writes and not SMITE's others, and loads by SMITE's rule"
+            smld = @test_logs (:warn, again) load_smite_2d(write("matlab.mat", matlab))
+            @test all(positions(smld) .≈ byrule)
+            save_smite(smld, dir, "fresh.mat")
+            fresh = matread(joinpath(dir, "fresh.mat"))
+            @test collect(keys(fresh)) == ["SMD"] && fresh["SMD"]["SMLMio"] == string(pkgversion(SMLMio))
+            # The field belongs to its own SMD: an old SMD in one file with a new one is still an old one,
+            # under any name, and beside a variable SMLMio too
+            beside = write("beside.mat", fresh["SMD"]; OldSMD=old, SMLMio="0.1.2")
+            @test all(positions(@test_logs load_smite_2d(beside)) .≈ byrule)
+            smld = @test_logs (:warn, said) load_smite_2d(SmiteSMD(dir, "beside.mat", "OldSMD"))
+            @test all(positions(smld) .≈ (x, y))
+            # It is not metadata: a load leaves it out, and a save writes this version's own
+            smld = load_smite_2d(beside)
+            @test !haskey(smld.metadata, "SMLMio")
+            smld.metadata["SMLMio"] = "mine"
+            save_smite(smld, dir, "mine.mat")
+            @test matread(joinpath(dir, "mine.mat"))["SMD"]["SMLMio"] == string(pkgversion(SMLMio))
         end
     end
 
@@ -136,13 +265,13 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
                 smd = write_smd(dir, "px$name.mat", s)
                 @test_throws r"no PixelSize; pass pixel_size" load_smite_2d(smd)
                 smld = load_smite_2d(smd; pixel_size=0.108)
-                @test [e.x for e in smld.emitters] ≈ (vec(s["X"]) .- 0.5) .* 0.108
+                @test [e.x for e in smld.emitters] ≈ (vec(s["X"]) .- 1) .* 0.108
                 @test smld.camera.pixel_edges_x[end] ≈ 64 * 0.108
                 @test smld.metadata["pixel_size"] == 0.108
                 s3 = smite_smd_3d(3); s3["ZSize"] = 1.0
                 pxfield === nothing ? delete!(s3, "PixelSize") : (s3["PixelSize"] = pxfield)
                 smld = load_smite_3d(write_smd(dir, "px3$name.mat", s3); pixel_size=0.108)
-                @test [e.y for e in smld.emitters] ≈ (vec(s3["Y"]) .- 0.5) .* 0.108
+                @test [e.y for e in smld.emitters] ≈ (vec(s3["Y"]) .- 1) .* 0.108
             end
             # The file's PixelSize wins; a different pixel_size is an error, the same one is fine.
             smd = write_smd(dir, "pxfile.mat", smite_smd(3; pixel_size=0.0978))
@@ -211,7 +340,7 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             s["ConnectID"] = Any[3.0, true]
             smld = load_smite_2d(write_smd(dir, "cells.mat", s))
             @test [e.photons for e in smld.emitters] == [200.0, 500.0]
-            @test [e.x for e in smld.emitters] ≈ ([10.0, 40.0] .- 0.5) .* 0.1
+            @test [e.x for e in smld.emitters] ≈ ([10.0, 40.0] .- 1) .* 0.1
             @test [e.frame for e in smld.emitters] == [1, 2]
             @test [e.σ_bg for e in smld.emitters] == [1.5, 2.5]
             @test [e.track_id for e in smld.emitters] == [3, 1]
@@ -385,7 +514,7 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             @test_logs (:warn, r"Found 2 emitters with non-zero imaginary") load_smite_2d(smd)
             smld = quiet(() -> load_smite_2d(smd))
             @test [e.id for e in smld.emitters] == [1, 2, 4]
-            @test [e.x for e in smld.emitters] ≈ (Float64[10, 17.5, 32.5] .- 0.5) .* 0.1
+            @test [e.x for e in smld.emitters] ≈ (Float64[10, 17.5, 32.5] .- 1) .* 0.1
             @test smld.metadata["complex_fields_removed"] == true
             @test sort(smld.metadata["complex_fields"]) == ["Bg", "Photons_SE"]
             @test (smld.metadata["original_emitter_count"], smld.metadata["removed_emitter_count"]) == (5, 2)
@@ -419,13 +548,13 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             # One localization: MAT reads each column as a scalar.
             smld = load_smite_2d(write_smd(dir, "one.mat", smite_smd(1)))
             @test length(smld.emitters) == 1
-            @test smld.emitters[1].x ≈ (10 - 0.5) * 0.1
+            @test smld.emitters[1].x ≈ (10 - 1) * 0.1
         end
     end
 
     @testset "save_smite writes SMITE pixels" begin
         mktempdir() do dir
-            # Microns in, pixels out: the center of the camera's first pixel is SMITE's (1, 1).
+            # Microns in, pixels out: the center of the camera's first pixel is SMITE's (1.5, 1.5).
             px = 0.108
             cam = IdealCamera(1:64, 1:64, px)
             es = [Emitter2DFit{Float64}(0.5px, 0.5px, 1000.0, 5.0, 0.02, 0.03, 30.0, 0.5),
@@ -433,8 +562,8 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
             smld = SmiteSMLD{Float64,Emitter2DFit{Float64}}(es, cam, 1, 1, Dict{String,Any}())
             save_smite(smld, dir, "out.mat")
             out = matread(joinpath(dir, "out.mat"))["SMD"]
-            @test vec(out["X"]) ≈ [1.0, 3.0 / px + 0.5]
-            @test vec(out["Y"]) ≈ [1.0, 4.0 / px + 0.5]
+            @test vec(out["X"]) ≈ [1.5, 3.0 / px + 1]
+            @test vec(out["Y"]) ≈ [1.5, 4.0 / px + 1]
             @test vec(out["X_SE"]) ≈ [0.02, 0.02] ./ px
             @test vec(out["Y_SE"]) ≈ [0.03, 0.03] ./ px
             # A SMITE file saved after loading holds its original pixel values.
@@ -637,6 +766,22 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
         end
     end
 
+    @testset "save_smite says when the drift is not the saved data's" begin
+        mktempdir() do dir
+            a = load_smite_2d(write_smd(dir, "a.mat", merge(smite_smd(2),
+                Dict("NFrames" => 5.0, "DriftX" => fill(0.1, 5, 1), "DriftY" => fill(0.2, 5, 1)))))
+            @test_logs save_smite(a, dir, "same.mat")
+            # Joined, the data have two datasets and the drift of the first file only
+            joined = quiet(() -> SMLMCore.merge_smld(a, a; adjust_datasets=true))
+            @test joined.n_datasets == 2
+            said = r"DriftX \(5 × 1\), DriftY \(5 × 1\) written as loaded, but the data have 5 frames and 2 datasets"
+            @test_logs (:warn, said) match_mode=:any save_smite(joined, dir, "joined.mat")
+            # A frame count of 0 is unknown, so there is nothing to compare with
+            unknown = SmiteSMLD{Float64,Emitter2DFit{Float64}}(a.emitters, a.camera, 0, 1, a.metadata)
+            @test_logs save_smite(unknown, dir, "unknown.mat")
+        end
+    end
+
     @testset "save_smite skips the loaders' own metadata" begin
         mktempdir() do dir
             # Loading B must describe B, not the file B was saved from.
@@ -765,6 +910,21 @@ quiet(f) = Base.CoreLogging.with_logger(f, Base.CoreLogging.NullLogger())
     end
 end
 
+@testset "the mean photons shown are right for large tables and narrow floats" begin
+    # Summed in the emitters' type, the first shows 1007.8, the second 1234.6 and the Float16 one Inf
+    shown(smld) = match(r"Mean photons: (.*)", sprint(show, MIME("text/plain"), smld))[1]
+    cam = IdealCamera(1:64, 1:64, 0.1)
+    function table(T, photons, n)
+        e = Emitter2DFit{T}(T.((1, 1, photons, 5, 0.02, 0.02, 30, 0.5))...)
+        return SmiteSMLD{Float64,typeof(e)}(fill(e, n), cam, 1, 1, Dict{String,Any}())
+    end
+    for (T, n, photons) in ((Float32, 10^6, 1000), (Float32, 10^6, 1234.5), (Float16, 100, 1000),
+                            (Float64, 10, 1000), (BigFloat, 3, 1000))
+        @test shown(table(T, photons, n)) == string(float(photons))
+    end
+    @test shown(table(Float32, 1000, 0)) == "N/A"
+end
+
 @testset "loader errors name what is wrong" begin
     mktempdir() do dir
         # FrameNum, DatasetNum and ConnectID become Int: an ArgumentError naming the field, not an InexactError
@@ -826,7 +986,7 @@ end
         smld = ld("px32type.mat", s)
         @test smld.camera isa IdealCamera{Float32}
         @test smld.metadata["pixel_size"] === 0.125f0
-        @test [e.x for e in smld.emitters] == (Float64.(vec(s["X"])) .- 0.5) .* 0.125
+        @test [e.x for e in smld.emitters] == (Float64.(vec(s["X"])) .- 1) .* 0.125
         @test smld.emitters[1] isa Emitter2DFit{Float64}
         @test ld("px64type.mat", smite_smd(3)).camera isa IdealCamera{Float64}
         nopx = smite_smd(3); delete!(nopx, "PixelSize")
@@ -839,7 +999,7 @@ end
             smld = ld("pxkw_$(typeof(kw)).mat", nopx; pixel_size=kw)
             @test smld.camera isa IdealCamera{Float64}
             @test smld.metadata["pixel_size"] === 0.125
-            @test [e.x for e in smld.emitters] == (Float64.(vec(nopx["X"])) .- 0.5) .* 0.125
+            @test [e.x for e in smld.emitters] == (Float64.(vec(nopx["X"])) .- 1) .* 0.125
         end
         @test ld("pxint.mat", smite_smd(3; pixel_size=1)).metadata["pixel_size"] === 1.0
         @test ld("pxc0.mat", smite_smd(3; pixel_size=ComplexF64(0.1, 0))).metadata["pixel_size"] === 0.1
