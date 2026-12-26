@@ -32,7 +32,8 @@ positions from a SMITE file are half a pixel larger in `x` and `y` than they sho
 A file that 0.1.0 or 0.1.1 saved from localizations made in Julia holds `X` and `Y` by the old rule. The
 loaders recognize such a file, read it by the old rule and warn that they did. A file those versions
 saved from localizations loaded from SMITE holds SMITE's own `X` and `Y` and loads by SMITE's rule.
-Where the two were mixed before such a save, check the positions against the images (half a pixel is
+Three kinds of file can still load half a pixel off, because the two were mixed before such a save or
+MATLAB saved the file again. Check their positions against the images (half a pixel is
 `metadata["pixel_size"] / 2`):
 
 - SMITE's localizations saved without their metadata look like ones made in Julia. They load half a
@@ -209,8 +210,8 @@ system's error (below).
 The file holds an `SMD` variable in SMITE's layout (MATLAB v7.3), which the loaders read. It
 holds no `SMF`, so SMITE tools that also load an `SMF` need one from the original results file. The
 `SMD` has one field that is not SMITE's, `SMLMio`, the version of SMLMio that wrote the file. SMITE does
-not use it; its `catSMD` warns when only one of the two results it joins has it. The loaders leave it
-out of the metadata, and a metadata entry of that name is not saved.
+not use it; its `catSMD` warns when only one of the two results it joins has it, or when their versions
+differ. The loaders leave it out of the metadata, and a metadata entry of that name is not saved.
 The file is written in full to a new file in the same folder (named like `jl_XXXXXX`, created
 as any new file there is; the folder needs room for it beside the old file) and then renamed over
 the target, so the name holds the old file or the whole new one, never a partial one. A save
@@ -269,7 +270,7 @@ replaced). It contains:
   it, and nothing is written. SMITE has one pixel size, so a camera whose pixels are not uniform
   and square is an error; its edges must be `Float32` or `Float64` values or integers of at most
   2^53 in size.
-- every metadata entry that is not an emitter column, except the loaders' own: `original_file`,
+- every metadata entry that is not an emitter column, except `SMLMio` and the loaders' own: `original_file`,
   `data_size`, `pixel_size`, `smite_defaulted_fields`, `smite_per_localization_fields`,
   `smite_row_frames`, `smite_row_photons`, `complex_fields_removed`, `complex_fields`,
   `original_emitter_count` and `removed_emitter_count`. Metadata keys must be MATLAB names: an

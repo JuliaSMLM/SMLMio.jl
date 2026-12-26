@@ -24,7 +24,8 @@ Fixed:
   uncertainties and a save followed by a load do not change; positions on camera images do. A file
   0.1.0 or 0.1.1 saved from localizations made in Julia is recognized and read by the old rule, with
   a warning, so it loads as it was saved. Files in which those versions mixed SMITE's data and data
-  made in Julia can still load half a pixel off, some without a warning: the guide lists them
+  made in Julia, and files of data made in Julia that MATLAB then saved again, can still load half a
+  pixel off, some without a warning: the guide lists them
   ([SMITE files](docs/src/guide/smite.md)). A file this version saves loads half a pixel larger with
   0.1.0 and 0.1.1. `save_smite` now writes its version as a field `SMLMio` of the `SMD`. Checked
   against SMITE's own compiled fit on spots at known places, and on real recordings with their SMITE
@@ -35,10 +36,10 @@ Fixed:
 - `smart_h5_to_array` with a `max_frames` below 1 returns an empty `(ny, nx, 0)` stack of the
   file's element type without reading, as 0.1.1 said it does; with HDF5.jl 0.16.10 the read of no
   frames failed.
-- With SMLMCore 0.1.1, a SMITE file whose image size and pixel size give camera edges that cannot
-  be represented (not finite, or rounding onto each other in `Float32`) is again SMLMio's
+- With SMLMCore 0.1.1 and later, a SMITE file whose image size and pixel size give camera edges that
+  cannot be represented (not finite, or rounding onto each other in `Float32`) is again SMLMio's
   `ArgumentError` naming the file, the image size and the pixel size, from the loaders and from
-  `save_smite`. SMLMCore 0.1.1's `IdealCamera` throws an `InexactError` for such edges itself,
+  `save_smite`. SMLMCore's `IdealCamera` throws an `InexactError` for such edges itself since 0.1.1,
   which reached the caller.
 - `save_smite` saves a `Float32` camera cropped from a larger one. It took the pixel size from the
   first pixel's width, which away from 0 is off by the rounding of the edges, and could refuse
@@ -53,7 +54,7 @@ Fixed:
 - An image stored beside a MIC file's data blocks under a name such as `DataMean` or `Data0001_old` is
   no longer read as part of the recording. Every name that starts with `Data` was taken for a block, so
   a mean image became the last frame of the stack without a warning. Only `Data` and a number is a block
-  now; `load_mic_h5` and `load_mic_h5_info` warn about the others.
+  now, for the calibration readers too; `load_mic_h5` and `load_mic_h5_info` warn about the others.
 - `save_smite` writes an array of strings of different lengths in the metadata as a cell, so none is
   padded; with MAT 0.12 and later they came back padded with blanks to one length. A `SubString`
   (from `split`, say) is saved as a string; it stopped the save.

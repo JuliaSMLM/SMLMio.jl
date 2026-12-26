@@ -677,7 +677,7 @@ end
     mktempdir() do dir
         path = joinpath(dir, "extra.h5")
         blocks = [_layout_yx(2), _layout_yx(3) .+ 5000.0f0]
-        _write_mic(path, blocks; tag = "y,x,frame")
+        _write_mic(path, blocks; tag = "y,x,frame", maps = _layout_maps())
         extra = ("DataMean", "Data0001_old", "Data")     # a mean image, a copy of a block, no number
         HDF5.h5open(path, "r+") do f
             g = f["Channel01/Zposition001"]
@@ -701,6 +701,7 @@ end
             HDF5.attrs(mean_image)["dimension_order"] = "no layout"
         end
         @test load_mic_h5_block(path, 1) == blocks[1]
+        @test load_mic_h5_calibration(path).offset == _layout_maps().offset
         # A file with no other name says nothing; one with only such names has no block
         HDF5.h5open(f -> foreach(k -> HDF5.delete_object(f, "Channel01/Zposition001/$k"), extra), path, "r+")
         @test (@test_logs load_mic_h5(path))[1] == images

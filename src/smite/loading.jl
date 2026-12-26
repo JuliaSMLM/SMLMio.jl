@@ -345,7 +345,9 @@ Load a 2D SMITE SMD into a [`SmiteSMLD`](@ref) of `Emitter2DFit{Float64}`.
 SMITE stores `X`, `Y`, `X_SE` and `Y_SE` in pixels, with (1, 1) the camera's corner and (1.5, 1.5)
 the center of the top-left pixel.
 They load in µm from the camera's corner: `x = (X - 1) * PixelSize`,
-`σ_x = X_SE * PixelSize`. The camera is an `IdealCamera` of `XSize` by `YSize` pixels:
+`σ_x = X_SE * PixelSize`. A file SMLMio 0.1.0 or 0.1.1 saved from localizations made in Julia loads
+by the rule those versions used, half a pixel more, with a warning. The camera is an `IdealCamera` of
+`XSize` by `YSize` pixels:
 `IdealCamera{Float32}` for a MATLAB single `PixelSize`, otherwise `IdealCamera{Float64}`. How
 the loaders treat empty and per-dataset fields, and what is kept in the metadata, is on the
 [SMITE files](@ref) page.
