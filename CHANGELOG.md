@@ -7,9 +7,9 @@ Added:
 - `build_camera_from_mic_h5` takes `gain = :uniform`, one gain for all pixels in place of the
   file's gain map, for a file whose map holds more measurement noise than real differences between
   pixels. The gain is the mean of the map without its broken pixels, those more than a factor of 2
-  from the median, which are marked dead with a gain of 0; the offset and the read noise in ADU stay
-  per-pixel maps. The default, `gain = :map`, gives the same camera as before. The guide says how to
-  tell which to use, and that GaussMLE leaves dead pixels out from version 0.5.0 on
+  from the median; they get a read noise of `Inf`, which leaves them out of detection and fits. The
+  offset and the read noise in ADU stay per-pixel maps. The default, `gain = :map`, gives the same
+  camera as before. The guide says how to tell which to use
   ([MIC and SMART files](docs/src/guide/h5.md)).
 
 ## 0.1.2 (2026-12-25)

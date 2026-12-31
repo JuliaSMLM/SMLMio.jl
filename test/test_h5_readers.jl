@@ -502,13 +502,12 @@ end
         camera(; kw...) = build_camera_from_mic_h5(path; pixel_size = 0.1, kw...)
 
         # The gain is 1 / 2.1: the mean of 1.5, 2.0, 2.5 and 2.4. The pixel with 10 is left out of
-        # it and marked dead, with the map's read noise; the one with 0 stays as the map has it.
-        # (SMLMAnalysis tests the same numbers.)
+        # it; that one and the dead one with 0 get a read noise of Inf, which leaves them out.
         stored = [1.5 2.0 2.5; 2.4 10.0 0.0]
         offset = write_maps(stored)
         uniform = camera(; gain = :uniform)
-        @test uniform.gain ≈ Float32[1 / 2.1 1 / 2.1 1 / 2.1; 1 / 2.1 0 Inf]
-        @test uniform.readnoise ≈ Float32[2 / 2.1 2 / 2.1 2 / 2.1; 2 / 2.1 2 / 10 Inf]
+        @test uniform.gain ≈ fill(1.0f0 / 2.1f0, 2, 3)
+        @test all(uniform.readnoise .≈ Float32[2 / 2.1 2 / 2.1 2 / 2.1; 2 / 2.1 Inf Inf])
         @test uniform.offset == offset
         @test uniform isa SCMOSCamera{Float32}
         @test camera(; gain = :uniform, qe = 0.8).qe == 0.8f0
@@ -517,8 +516,8 @@ end
         # and the dead pixels do not count in that median.
         write_maps([2.0 2.0 2.4; 0.9 4.6 0.0; 0.0 0.0 0.0])
         uniform = camera(; gain = :uniform)
-        @test uniform.gain ≈ Float32[3 / 6.4 3 / 6.4 3 / 6.4; 0 0 Inf; Inf Inf Inf]
-        @test uniform.readnoise[2, 1:2] ≈ Float32[2 / 0.9, 2 / 4.6]
+        @test uniform.gain ≈ fill(3.0f0 / 6.4f0, 3, 3)
+        @test all(uniform.readnoise .≈ vcat(fill(6.0f0 / 6.4f0, 1, 3), fill(Inf32, 2, 3)))
 
         # the default is the map
         write_maps(stored)
@@ -528,11 +527,11 @@ end
             @test cam.offset == offset
         end
 
-        # read noise stays a map; negative and not finite gains are dead and keep their values
+        # read noise stays a map; pixels with a negative gain or one not finite are broken
         write_maps([2.0 NaN 2.0; -1.0 2.0 Inf]; variance = [4.0 4.0 16.0; 4.0 36.0 4.0])
-        uniform, default = camera(; gain = :uniform), camera()
-        @test uniform.readnoise[[1, 4, 5]] == [1, 3, 2]      # sqrt(4), sqrt(36), sqrt(16) over 2
-        @test isequal(uniform.gain, default.gain) && isequal(uniform.readnoise, default.readnoise)
+        uniform = camera(; gain = :uniform)
+        @test uniform.readnoise == [1 Inf 2; Inf 3 Inf]   # sqrt(4), sqrt(16), sqrt(36) over 2
+        @test all(==(0.5f0), uniform.gain)
 
         write_maps([0.0 NaN; -1.0 Inf])
         err = @test_throws ArgumentError camera(; gain = :uniform)

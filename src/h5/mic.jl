@@ -324,12 +324,11 @@ function _scmos_units(cal)
     )
 end
 
-# The camera maps, as `_scmos_units` gives them, with one gain at every good pixel: the mean of the
-# stored gains (ADU/e-) within a factor of 2 of the median of the live ones (finite and above 0).
-# The window cuts more of the low side: with symmetric noise of 20 % in the map the mean is 0.4 %
-# high, with 30 % it is 3 % high (the inverse of the mean inverse is 4 % off at 20 % already). A
-# live pixel outside the window is broken: with the one gain it would pull a fit, so its gain is 0,
-# which marks it dead. Broken and dead pixels keep the read noise the map gives them.
+# The camera maps, as `_scmos_units` gives them, with one gain: the mean of the stored gains (ADU/e-)
+# of the good pixels, those within a factor of 2 of the median of the live ones (finite and above
+# 0). The window cuts more of the low side: with symmetric noise of 20 % in the map the mean is
+# 0.4 % high, with 30 % it is 3 % high (the inverse of the mean inverse is 4 % off at 20 % already).
+# The other pixels are broken and would pull a fit: an infinite read noise leaves them out.
 function _one_gain(stored, filepath)
     gains = Float64.(stored.gain)
     live = isfinite.(gains) .& (gains .> 0)
@@ -341,8 +340,8 @@ function _one_gain(stored, filepath)
     )
     middle = median(gains[live])
     good = live .& (middle / 2 .<= gains .<= 2 * middle)
-    cal = _scmos_units(merge(stored, (gain = ifelse.(good, mean(gains[good]), gains),)))
-    return merge(cal, (gain = ifelse.(live .& .!good, 0.0f0, cal.gain),))
+    cal = _scmos_units(merge(stored, (gain = fill(mean(gains[good]), size(gains)),)))
+    return merge(cal, (readnoise = ifelse.(good, cal.readnoise, Inf32),))
 end
 
 """
@@ -356,12 +355,12 @@ of [`load_mic_h5`](@ref).
 - `filepath`: path to the MIC file
 - `pixel_size`: pixel size in µm (required)
 - `qe`: quantum efficiency, 0 to 1 (default 1.0)
-- `gain`: `:map` (default) takes each pixel's gain from the file's map; `:uniform` gives the
+- `gain`: `:map` (default) takes each pixel's gain from the file's map; `:uniform` gives all
   pixels one gain, for a file whose map holds more measurement noise than real differences
   between pixels. It is the mean of the stored gains within a factor of 2 of the median of the
-  live pixels (stored gain finite and above 0). A live pixel outside that range is marked dead
-  with a gain of 0. The offset and the read noise in ADU stay per-pixel maps, and a pixel dead in
-  the file keeps the map's values.
+  live pixels (stored gain finite and above 0). The offset and the read noise in ADU stay
+  per-pixel maps, but a pixel outside that range, or not live, is taken as broken: its read noise
+  is `Inf`, which leaves it out of detection and fits.
 
 # Returns
 An SMLMCore `SCMOSCamera`.
@@ -373,8 +372,6 @@ conversion (from `sqrt` of a negative variance, say) and of `SCMOSCamera`.
 # Limits
 - The pixel size is never read from the file.
 - Nothing checks whether the gain map is good.
-- The fit must leave out dead pixels, those whose gain in the camera is not finite and positive;
-  GaussMLE does from version 0.5.0 on.
 
 See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules,
 and for how to tell whether a gain map does harm.
