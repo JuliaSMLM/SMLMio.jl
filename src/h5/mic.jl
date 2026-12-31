@@ -325,9 +325,10 @@ function _scmos_units(cal)
 end
 
 # The stored gain map (ADU/e-) with one gain at every live pixel: the mean over those within a
-# factor of 2 of the median, so that a few broken pixels do not set the gain of all. The mean is
-# over the stored gains, whose measurement errors cancel; those of their inverses do not. A dead
-# pixel (gain not finite or not positive) keeps its value, which marks it for the fit.
+# factor of 2 of the median, so that a few broken pixels do not set the gain of all. The window
+# cuts more of the low side: with symmetric noise of 20 % in the map the mean is 0.4 % high, with
+# 30 % it is 3 % high (the inverse of the mean inverse is 4 % off at 20 % already). A dead pixel
+# (gain not finite or not positive) keeps its value, which marks it for the fit.
 function _one_gain(gain, filepath)
     stored = Float64.(gain)
     live = isfinite.(stored) .& (stored .> 0)
@@ -353,9 +354,11 @@ of [`load_mic_h5`](@ref).
 - `filepath`: path to the MIC file
 - `pixel_size`: pixel size in µm (required)
 - `qe`: quantum efficiency, 0 to 1 (default 1.0)
-- `gain`: `:map` (default) takes each pixel's gain from the file's map; `:uniform` gives all
-  live pixels one gain, the mean of the map, for a file whose map holds more measurement noise
-  than real differences between pixels. Offset and read noise stay per-pixel maps.
+- `gain`: `:map` (default) takes each pixel's gain from the file's map; `:uniform` gives every
+  live pixel (stored gain finite and above 0) one gain, for a file whose map holds more
+  measurement noise than real differences between pixels. It is the mean of the stored gains
+  within a factor of 2 of their median. The offset and the read noise in ADU stay per-pixel maps,
+  and a dead pixel keeps the map's values.
 
 # Returns
 An SMLMCore `SCMOSCamera`.
@@ -382,8 +385,8 @@ function build_camera_from_mic_h5(
     )
     gain === :map || gain === :uniform || throw(
         ArgumentError(
-            "gain must be :map (the file's gain map) or :uniform (one gain for all pixels, the " *
-                "mean of that map), not $(repr(gain)). For a gain of your own, build an SCMOSCamera."
+            "gain must be :map (the file's gain map) or :uniform (one gain for all pixels), " *
+                "not $(repr(gain)). For a gain of your own, build an SCMOSCamera."
         )
     )
     stored = load_mic_h5_calibration(filepath)

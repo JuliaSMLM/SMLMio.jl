@@ -490,9 +490,6 @@ end
     end
 end
 
-# The two fixes made in the move, from SMLMAnalysis's main branch after 0.2.0 (where the
-# readers were last changed): each of these fails on that code.
-
 @testset "build_camera_from_mic_h5 with one gain for all pixels" begin
     mktempdir() do dir
         path = joinpath(dir, "gain.h5")
@@ -515,7 +512,13 @@ end
         @test uniform isa SCMOSCamera{Float32}
         @test camera(; gain = :uniform, qe = 0.8).qe == 0.8f0
 
+        # Both limits of the mean: 0.9 and 4.6 are more than a factor of 2 from the live median, 2.0,
+        # and the dead pixels do not count in that median.
+        write_maps([2.0 2.0 2.4; 0.9 4.6 0.0; 0.0 0.0 0.0])
+        @test camera(; gain = :uniform).gain[1:2, 1:2] ≈ fill(3.0f0 / 6.4f0, 2, 2)
+
         # the default is the map
+        write_maps(stored)
         for cam in (camera(), camera(; gain = :map))
             @test cam.gain == Float32.(1 ./ stored)
             @test cam.readnoise == Float32.(2 ./ stored)
@@ -540,6 +543,9 @@ end
         end
     end
 end
+
+# The two fixes made in the move, from SMLMAnalysis's main branch after 0.2.0 (where the
+# readers were last changed): each of these fails on that code.
 
 @testset "has_calibration is true only with CCDOffset, CCDVar and Gain" begin
     mktempdir() do dir
