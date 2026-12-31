@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.1.3 (unreleased)
+
+Added:
+
+- `build_camera_from_mic_h5` takes `gain = :uniform`, one gain for all pixels in place of the
+  file's gain map, for a file whose map holds more measurement noise than real differences between
+  pixels. The gain is the mean of the map without its broken pixels; offset and read noise stay
+  per-pixel maps. The default, `gain = :map`, gives the same camera as before. The guide says how to
+  tell which to use ([MIC and SMART files](docs/src/guide/h5.md)).
+
 ## 0.1.2 (2026-12-25)
 
 Changed:

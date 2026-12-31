@@ -493,6 +493,54 @@ end
 # The two fixes made in the move, from SMLMAnalysis's main branch after 0.2.0 (where the
 # readers were last changed): each of these fails on that code.
 
+@testset "build_camera_from_mic_h5 with one gain for all pixels" begin
+    mktempdir() do dir
+        path = joinpath(dir, "gain.h5")
+        function write_maps(gain; variance = fill(4.0, size(gain)))
+            offset = [100.0y + x for y in axes(gain, 1), x in axes(gain, 2)]
+            block = zeros(Float32, size(gain)..., 2)
+            _write_mic(path, [block]; maps = (; offset, variance, gain), stored_xy = true)
+            return offset
+        end
+        camera(; kw...) = build_camera_from_mic_h5(path; pixel_size = 0.1, kw...)
+
+        # The gain is 1 / 2.1: the mean of 1.5, 2.0, 2.5 and 2.4. The pixel with 10 is left out of
+        # it and gets it; the one with 0 stays dead. (SMLMAnalysis tests the same numbers.)
+        stored = [1.5 2.0 2.5; 2.4 10.0 0.0]
+        offset = write_maps(stored)
+        uniform = camera(; gain = :uniform)
+        @test uniform.gain ≈ Float32[1 / 2.1 1 / 2.1 1 / 2.1; 1 / 2.1 1 / 2.1 Inf]
+        @test uniform.readnoise ≈ Float32[2 / 2.1 2 / 2.1 2 / 2.1; 2 / 2.1 2 / 2.1 Inf]
+        @test uniform.offset == offset
+        @test uniform isa SCMOSCamera{Float32}
+        @test camera(; gain = :uniform, qe = 0.8).qe == 0.8f0
+
+        # the default is the map
+        for cam in (camera(), camera(; gain = :map))
+            @test cam.gain == Float32.(1 ./ stored)
+            @test cam.readnoise == Float32.(2 ./ stored)
+            @test cam.offset == offset
+        end
+
+        # read noise stays a map; negative and not finite gains are dead and keep their values
+        write_maps([2.0 NaN 2.0; -1.0 2.0 Inf]; variance = [4.0 4.0 16.0; 4.0 36.0 4.0])
+        uniform, default = camera(; gain = :uniform), camera()
+        @test uniform.readnoise[[1, 4, 5]] == [1, 3, 2]      # sqrt(4), sqrt(36), sqrt(16) over 2
+        @test isequal(uniform.gain, default.gain) && isequal(uniform.readnoise, default.readnoise)
+
+        write_maps([0.0 NaN; -1.0 Inf])
+        err = @test_throws ArgumentError camera(; gain = :uniform)
+        @test occursin("no finite gain above 0", err.value.msg)
+
+        for wrong in (0.46, :mean, "map", nothing)     # refused before the file is opened
+            err = @test_throws ArgumentError build_camera_from_mic_h5(
+                joinpath(dir, "none.h5"); pixel_size = 0.1, gain = wrong
+            )
+            @test occursin("gain must be :map", err.value.msg) && occursin(repr(wrong), err.value.msg)
+        end
+    end
+end
+
 @testset "has_calibration is true only with CCDOffset, CCDVar and Gain" begin
     mktempdir() do dir
         path = joinpath(dir, "cal.h5")

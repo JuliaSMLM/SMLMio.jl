@@ -313,7 +313,10 @@ See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/
 conversion.
 """
 function load_mic_h5_calibration_for_scmos(filepath::AbstractString)
-    cal = load_mic_h5_calibration(filepath)
+    return _scmos_units(load_mic_h5_calibration(filepath))
+end
+
+function _scmos_units(cal)
     return (
         offset = Float32.(cal.offset),
         readnoise = Float32.(sqrt.(cal.variance) ./ cal.gain),
@@ -321,8 +324,26 @@ function load_mic_h5_calibration_for_scmos(filepath::AbstractString)
     )
 end
 
+# The stored gain map (ADU/e-) with one gain at every live pixel: the mean over those within a
+# factor of 2 of the median, so that a few broken pixels do not set the gain of all. The mean is
+# over the stored gains, whose measurement errors cancel; those of their inverses do not. A dead
+# pixel (gain not finite or not positive) keeps its value, which marks it for the fit.
+function _one_gain(gain, filepath)
+    stored = Float64.(gain)
+    live = isfinite.(stored) .& (stored .> 0)
+    any(live) || throw(
+        ArgumentError(
+            "Calibration/Gain has no finite gain above 0 in \"$filepath\", so gain = :uniform " *
+                "has no gain to take"
+        )
+    )
+    middle = median(stored[live])
+    one_gain = mean(g for g in stored[live] if middle / 2 <= g <= 2 * middle)
+    return ifelse.(live, one_gain, stored)
+end
+
 """
-    build_camera_from_mic_h5(filepath; pixel_size, qe=1.0) -> SCMOSCamera
+    build_camera_from_mic_h5(filepath; pixel_size, qe=1.0, gain=:map) -> SCMOSCamera
 
 Build an `SCMOSCamera` from a MIC file's calibration maps, converted by
 [`load_mic_h5_calibration_for_scmos`](@ref). Its per-pixel maps line up with the `[y, x]` images
@@ -332,25 +353,42 @@ of [`load_mic_h5`](@ref).
 - `filepath`: path to the MIC file
 - `pixel_size`: pixel size in µm (required)
 - `qe`: quantum efficiency, 0 to 1 (default 1.0)
+- `gain`: `:map` (default) takes each pixel's gain from the file's map; `:uniform` gives all
+  live pixels one gain, the mean of the map, for a file whose map holds more measurement noise
+  than real differences between pixels. Offset and read noise stay per-pixel maps.
 
 # Returns
 An SMLMCore `SCMOSCamera`.
 
-Throws as [`load_mic_h5_calibration`](@ref) does, and passes on the errors of the conversion
-(from `sqrt` of a negative variance, say) and of `SCMOSCamera`.
+Throws as [`load_mic_h5_calibration`](@ref) does, throws an `ArgumentError` for another `gain`
+and for `:uniform` with a map without a finite gain above 0, and passes on the errors of the
+conversion (from `sqrt` of a negative variance, say) and of `SCMOSCamera`.
 
 # Limits
 - The pixel size is never read from the file.
+- Nothing checks whether the gain map is good.
 
-See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules.
+See [MIC and SMART files](https://JuliaSMLM.github.io/SMLMio.jl/stable/guide/h5/) for the rules,
+and for how to tell whether a gain map does harm.
 
 # Example
 ```julia
 camera = build_camera_from_mic_h5("path/to/mic_data.h5"; pixel_size = 0.1)
+one_gain = build_camera_from_mic_h5("path/to/mic_data.h5"; pixel_size = 0.1, gain = :uniform)
 ```
 """
-function build_camera_from_mic_h5(filepath::AbstractString; pixel_size::Real, qe::Real = 1.0)
-    cal = load_mic_h5_calibration_for_scmos(filepath)
+function build_camera_from_mic_h5(
+        filepath::AbstractString; pixel_size::Real, qe::Real = 1.0, gain = :map
+    )
+    gain === :map || gain === :uniform || throw(
+        ArgumentError(
+            "gain must be :map (the file's gain map) or :uniform (one gain for all pixels, the " *
+                "mean of that map), not $(repr(gain)). For a gain of your own, build an SCMOSCamera."
+        )
+    )
+    stored = load_mic_h5_calibration(filepath)
+    gain === :uniform && (stored = merge(stored, (gain = _one_gain(stored.gain, filepath),)))
+    cal = _scmos_units(stored)
     ny, nx = size(cal.readnoise)
     return SCMOSCamera(
         nx, ny, Float32(pixel_size), cal.readnoise;
