@@ -502,12 +502,13 @@ end
         camera(; kw...) = build_camera_from_mic_h5(path; pixel_size = 0.1, kw...)
 
         # The gain is 1 / 2.1: the mean of 1.5, 2.0, 2.5 and 2.4. The pixel with 10 is left out of
-        # it and gets it; the one with 0 stays dead. (SMLMAnalysis tests the same numbers.)
+        # it and marked dead, with the map's read noise; the one with 0 stays as the map has it.
+        # (SMLMAnalysis tests the same numbers.)
         stored = [1.5 2.0 2.5; 2.4 10.0 0.0]
         offset = write_maps(stored)
         uniform = camera(; gain = :uniform)
-        @test uniform.gain ≈ Float32[1 / 2.1 1 / 2.1 1 / 2.1; 1 / 2.1 1 / 2.1 Inf]
-        @test uniform.readnoise ≈ Float32[2 / 2.1 2 / 2.1 2 / 2.1; 2 / 2.1 2 / 2.1 Inf]
+        @test uniform.gain ≈ Float32[1 / 2.1 1 / 2.1 1 / 2.1; 1 / 2.1 0 Inf]
+        @test uniform.readnoise ≈ Float32[2 / 2.1 2 / 2.1 2 / 2.1; 2 / 2.1 2 / 10 Inf]
         @test uniform.offset == offset
         @test uniform isa SCMOSCamera{Float32}
         @test camera(; gain = :uniform, qe = 0.8).qe == 0.8f0
@@ -515,7 +516,9 @@ end
         # Both limits of the mean: 0.9 and 4.6 are more than a factor of 2 from the live median, 2.0,
         # and the dead pixels do not count in that median.
         write_maps([2.0 2.0 2.4; 0.9 4.6 0.0; 0.0 0.0 0.0])
-        @test camera(; gain = :uniform).gain[1:2, 1:2] ≈ fill(3.0f0 / 6.4f0, 2, 2)
+        uniform = camera(; gain = :uniform)
+        @test uniform.gain ≈ Float32[3 / 6.4 3 / 6.4 3 / 6.4; 0 0 Inf; Inf Inf Inf]
+        @test uniform.readnoise[2, 1:2] ≈ Float32[2 / 0.9, 2 / 4.6]
 
         # the default is the map
         write_maps(stored)
