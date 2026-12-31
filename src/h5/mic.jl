@@ -356,11 +356,11 @@ of [`load_mic_h5`](@ref).
 - `pixel_size`: pixel size in µm (required)
 - `qe`: quantum efficiency, 0 to 1 (default 1.0)
 - `gain`: `:map` (default) takes each pixel's gain from the file's map; `:uniform` gives all
-  pixels one gain, for a file whose map holds more measurement noise than real differences
-  between pixels. It is the mean of the stored gains within a factor of 2 of the median of the
-  live pixels (stored gain finite and above 0). The offset and the read noise in ADU stay
-  per-pixel maps, but a pixel outside that range, or not live, is taken as broken: its read noise
-  is `Inf`, which leaves it out of detection and fits.
+  pixels one gain, for a file whose map does not say how strongly each pixel answers to light
+  (the guide says when, and how to tell). It is the mean of the stored gains within a factor of 2
+  of the median of the live pixels (stored gain finite and above 0). The offset and the read noise
+  in ADU stay per-pixel maps, but a pixel outside that range, or not live, is taken as broken: its
+  read noise is `Inf`, which leaves it out of detection and fits.
 
 # Returns
 An SMLMCore `SCMOSCamera`.

@@ -5,12 +5,12 @@
 Added:
 
 - `build_camera_from_mic_h5` takes `gain = :uniform`, one gain for all pixels in place of the
-  file's gain map, for a file whose map holds more measurement noise than real differences between
-  pixels. The gain is the mean of the map without its broken pixels, those more than a factor of 2
-  from the median; they get a read noise of `Inf`, which leaves them out of detection and fits. The
-  offset and the read noise in ADU stay per-pixel maps. The default, `gain = :map`, gives the same
-  camera as before. The guide says how to tell which to use
-  ([MIC and SMART files](docs/src/guide/h5.md)).
+  file's gain map, for a file whose map does not say how strongly each pixel answers to light: the
+  camera evens out its pixels itself, or the map was measured on few frames. The gain is the mean of
+  the map without its broken pixels, those more than a factor of 2 from the median; they get a read
+  noise of `Inf`, which leaves them out of detection and fits. The offset and the read noise in ADU
+  stay per-pixel maps. The default, `gain = :map`, gives the same camera as before. The guide says
+  how to tell which to use ([MIC and SMART files](docs/src/guide/h5.md)).
 
 ## 0.1.2 (2026-12-25)
 
